@@ -1,0 +1,563 @@
+---
+title: "COVID/HIV Wells Riley Risk Analysis"
+author: "Arden Saravis"
+date: "2024-09-25"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r results = "hide", message=FALSE}
+# clear workspace
+rm(list=ls())
+
+# load libraries
+library(magrittr)
+library(dplyr)
+library(ggplot2)
+library(purrr)
+
+# Load dataset
+data_z <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/Persons_Risks_Final_Package/Data Download/data_zambia.csv')
+data_k <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/Persons_Risks_Final_Package/Data Download/data_kenya.csv')
+
+# Add a new variable "Country" to each dataset
+data_z <- data_z %>% mutate(Country = "Zambia")
+data_k <- data_k %>% mutate(Country = "Kenya")
+
+# Prepare room_type for risk analysis
+data_z$room_type <- ifelse(data_z$room_type == "waiting", 1, 2)
+data_k$room_type <- ifelse(data_k$room_type == "waiting", 1, 2)
+
+# Create separate dataset for outside service points
+# Filter rows where room_type is NA and store them in a new dataset
+data_outside_z <- data_z %>% 
+  filter(is.na(room_type))
+
+data_outside_k <- data_k %>% 
+  filter(is.na(room_type))
+
+# Create new variables with probability outcomes with 0.00 filled in
+data_outside_z <- data_outside_z %>% mutate(probability_infection_nomask_0.001 = 0.00)
+data_outside_z <- data_outside_z %>% mutate(probability_infection_nomask_0.0033 = 0.00)
+data_outside_z <- data_outside_z %>% mutate(probability_infection_nomask_0.01 = 0.00)
+data_outside_z <- data_outside_z %>% mutate(probability_infection_nomask_0.03 = 0.00)
+data_outside_z <- data_outside_z %>% mutate(probability_infection_nomask_1_inf = 0.00)
+
+data_outside_k <- data_outside_k %>% mutate(probability_infection_nomask_0.001 = 0.00)
+data_outside_k <- data_outside_k %>% mutate(probability_infection_nomask_0.033 = 0.00)
+data_outside_k <- data_outside_k %>% mutate(probability_infection_nomask_0.01 = 0.00)
+data_outside_k <- data_outside_k %>% mutate(probability_infection_nomask_0.03 = 0.00)
+data_outside_k <- data_outside_k %>% mutate(probability_infection_nomask_1_inf = 0.00)
+
+# Remove rows with NA in room_type from the original dataset
+data_z <- data_z %>% 
+  filter(!is.na(room_type))
+data_k <- data_k %>% 
+  filter(!is.na(room_type))
+
+# Remove rows where inside_co2 or outside_co2 are NA
+data_z <- data_z %>%
+  filter(!is.na(inside_co2) & !is.na(outside_co2))
+data_k <- data_k %>%
+  filter(!is.na(inside_co2) & !is.na(outside_co2))
+```
+
+### Model
+$$P_I=\frac{C'}{S}=1-e^{-\frac{C-C_o}{M}\frac{Iqpt}{n}(1-\eta_E)(1-\eta_R)}$$
+
+| Symbol  | Description                                      | Unit             | Value                          |
+|---------|--------------------------------------------------|------------------|--------------------------------|
+| $P_I$   | Infection probability                            | -                | 0 to 1                         |
+| $C'$    | Number of susceptible individuals that were infected | -              | -                              |
+| $S$     | Number of susceptible individuals                | -                | -                              |
+| $C$     | Indoor CO2 concentration                         | ppm              | 376 - 1202                     |
+| $C_0$   | Atmospheric CO2 concentration                    | ppm              | 375 - 952                      |
+| $M$     | CO2 emission rate of a person                    | m³/min           | 0.00018 (not talking), 0.00029 (talking)                              |
+| $n$     | Number of individuals in the room                | person           | 1 - 45                         |
+| $I$     | Number of infectious people                      | person           | 1 or calculated value          |
+| $q$     | Generation rate of infectious quanta             | min              | 0.33 (not talking), 25.58 (talking)                              |
+| $p$     | Pulmonary ventilation rate of a person           | m³/min           | 0.008                            |
+| $t$     | Exposure time per service point                  | min              | 0 - 1.16                       |
+| $\eta_E$ | Mask exhalation efficiency                      | %                | 0% (no mask), 50% (surgical), 90% (KN95/N95) |
+| $\eta_R$ | Mask inhalation efficiency                      | %                | 0% (no mask), 50% (surgical), 90% (KN95/N95) |
+
+
+```{r }
+# Define parameter values in minutes
+
+nE <- 0            # mask exhalation efficiency (%)
+nR <- 0            # mask inhalation efficiency (%)
+p <- 0.005         # Pulmonary ventilation rate of a person** (already in minutes)
+
+M_1 <- 0.018/60    # waiting room, not talking**
+M_2 <- 0.018/60    # clinic/pharmacy room, talking**
+
+q_1 <- 1535/60       # waiting room, not talking**
+q_2 <- 1535/60     # clinic/pharmacy room, talking**
+
+# **/60 to convert from hours to minutes
+  
+```
+
+```{r Zambia Wells Riley COMMUNITY PREVALENCE LEVELS}
+### ZAMBIA ###
+# Define a function to calculate probability of infection with NO masking
+p_infection_nomask_com_prev <- function(prevalence) {
+  # Extract variables from the row
+  C <- data_z[,"inside_co2"]*10^-6    # inside CO2 with scaling factor
+  Co <- data_z[,"outside_co2"]*10^-6  # outside CO2 with scaling factor
+  room_type <- data_z[,"room_type"]   # room type (waiting, clinical, pharmacy)
+  t <- data_z[,"median_time"]            # time (minutes) spent per space
+  n <- data_z[,"people_in_room"]      # number of people in the room at the time fo CO2 measurement
+  # Convert the 'n' column to numeric and handle non-numeric values
+  is.na(n) <- NA  # Replace non-numeric values with NA
+  
+  # Check if the inside CO2 is higher than outside CO2
+  data_z %<>% mutate(CO2_diff = C-Co)
+  data_z[data_z$CO2_diff<0,]$CO2_diff <- 0    # if it is, set the difference to 0 to prevent negative risk values
+  
+  # Initialize parameters
+  M <- c()
+  q <- c()
+  for(i in 1:nrow(data_z)){
+    if (room_type[i] == 1) {
+      M[i] <- M_1
+      q[i] <- q_1
+    } else if (room_type[i] == 2) {
+      M[i] <- M_2
+      q[i] <- q_2
+    }
+  }
+  
+  I <- n * prevalence       # can vary this with other potential values for community prevalence
+  
+  
+  # Calculate probability of infection
+  exponent <- (data_z$CO2_diff/M) * ((I * q * p * t) / n) * (1-nE) * (1-nR)
+  PI <- 1 - exp(-exponent)
+  return(PI)
+}
+
+# Apply the function to your dataset to calculate infection probability
+data_z$probability_infection_nomask_0.001 <- p_infection_nomask_com_prev(0.001)
+data_z$probability_infection_nomask_0.0033 <- p_infection_nomask_com_prev(0.0033)
+data_z$probability_infection_nomask_0.01 <- p_infection_nomask_com_prev(0.01)
+data_z$probability_infection_nomask_0.03 <- p_infection_nomask_com_prev(0.03)
+```
+
+
+
+```{r Kenya Wells Riley COMMUNITY PREVALENCE}
+### KENYA ###
+# Define a function to calculate probability of infection with NO masking
+p_infection_nomask_com_prev <- function(prevalence) {
+  # Extract variables from the row
+  C <- data_k[,"inside_co2"]*10^-6    # inside CO2 with scaling factor
+  Co <- data_k[,"outside_co2"]*10^-6  # outside CO2 with scaling factor
+  room_type <- data_k[,"room_type"]   # room type (waiting, clinical, pharmacy)
+  t <- data_k[,"median_time"]            # time (minutes) spent per space
+  n <- data_k[,"people_in_room"]      # number of people in the room at the time fo CO2 measurement
+  # Convert the 'n' column to numeric and handle non-numeric values
+  is.na(n) <- NA  # Replace non-numeric values with NA
+  
+  # Check if the inside CO2 is higher than outside CO2
+  data_k %<>% mutate(CO2_diff = C-Co)
+  data_k[data_k$CO2_diff<0,]$CO2_diff <- 0    # if it is, set the difference to 0 to prevent negative risk values
+  
+  # Initialize parameters
+  M <- c()
+  q <- c()
+  for(i in 1:nrow(data_k)){
+    if (room_type[i] == 1) {
+      M[i] <- M_1
+      q[i] <- q_1
+    } else if (room_type[i] == 2) {
+      M[i] <- M_2
+      q[i] <- q_2
+    }
+  }
+  
+  I <- n * prevalence       # can vary this with other potential values for community prevalence
+  
+  
+  # Calculate probability of infection
+  exponent <- (data_k$CO2_diff/M) * ((I * q * p * t) / n) * (1-nE) * (1-nR)
+  PI <- 1 - exp(-exponent)
+  return(PI)
+}
+
+# Apply the function to your dataset to calculate infection probability
+data_k$probability_infection_nomask_0.001 <- p_infection_nomask_com_prev(0.001)
+data_k$probability_infection_nomask_0.0033 <- p_infection_nomask_com_prev(0.0033)
+data_k$probability_infection_nomask_0.01 <- p_infection_nomask_com_prev(0.01)
+data_k$probability_infection_nomask_0.03 <- p_infection_nomask_com_prev(0.03)
+```
+
+###### CHANGE number of infectious individuals to ONE #####
+```{r Zambia Wells Riley I=1}
+# Define a function to calculate probability of infection with ONE infected person (I = 1)
+p_infection_nomask_1_inf <- function() {
+  # Extract variables from the dataset
+  C <- data_z[,"inside_co2"] * 10^-6   # inside CO2 with scaling factor
+  Co <- data_z[,"outside_co2"] * 10^-6 # outside CO2 with scaling factor
+  room_type <- data_z[,"room_type"]    # room type (waiting, clinical, pharmacy)
+  t <- data_z[,"median_time"]             # time (minutes) spent per space
+  n <- data_z[,"people_in_room"]       # number of people in the room at the time of CO2 measurement
+
+  # Convert the 'n' column to numeric and handle non-numeric values
+  n <- as.numeric(n)
+  is.na(n) <- is.na(n)  # Replace non-numeric values with NA if any
+
+  # Check if the inside CO2 is higher than outside CO2
+  data_z$CO2_diff <- C - Co
+  data_z[data_z$CO2_diff < 0,]$CO2_diff <- 0  # Set negative CO2 differences to 0 to prevent negative risk values
+
+  # Initialize parameters M and q based on room type
+  M <- c()
+  q <- c()
+  for (i in 1:nrow(data_z)) {
+    if (room_type[i] == 1) {         # waiting room
+      M[i] <- M_1
+      q[i] <- q_1
+    } else if (room_type[i] == 2) {  # clinic or pharmacy room
+      M[i] <- M_2
+      q[i] <- q_2
+    }
+  }
+
+  I <- 1  # Set the number of infectious individuals in the room to 1
+
+  # Calculate the probability of infection
+  exponent <- (data_z$CO2_diff / M) * ((I * q * p * t) / n) * (1 - nE) * (1 - nR)
+  PI <- 1 - exp(-exponent)
+  
+  return(PI)
+}
+
+# Apply the function to your dataset to calculate infection probability
+data_z$probability_infection_nomask_1_inf <- p_infection_nomask_1_inf()
+```
+
+
+```{r Kenya Wells Riley I=1}
+# Define a function to calculate probability of infection with ONE infected person (I = 1)
+p_infection_nomask_1_inf <- function() {
+  # Extract variables from the dataset
+  C <- data_k[,"inside_co2"] * 10^-6   # inside CO2 with scaling factor
+  Co <- data_k[,"outside_co2"] * 10^-6 # outside CO2 with scaling factor
+  room_type <- data_k[,"room_type"]    # room type (waiting, clinical, pharmacy)
+  t <- data_k[,"median_time"]             # time (minutes) spent per space
+  n <- data_k[,"people_in_room"]       # number of people in the room at the time of CO2 measurement
+
+  # Convert the 'n' column to numeric and handle non-numeric values
+  n <- as.numeric(n)
+  is.na(n) <- is.na(n)  # Replace non-numeric values with NA if any
+
+  # Check if the inside CO2 is higher than outside CO2
+  data_k$CO2_diff <- C - Co
+  data_k[data_k$CO2_diff < 0,]$CO2_diff <- 0  # Set negative CO2 differences to 0 to prevent negative risk values
+
+  # Initialize parameters M and q based on room type
+  M <- c()
+  q <- c()
+  for (i in 1:nrow(data_k)) {
+    if (room_type[i] == 1) {         # waiting room
+      M[i] <- M_1
+      q[i] <- q_1
+    } else if (room_type[i] == 2) {  # clinic or pharmacy room
+      M[i] <- M_2
+      q[i] <- q_2
+    }
+  }
+
+  I <- 1  # Set the number of infectious individuals in the room to 1
+
+  # Calculate the probability of infection
+  exponent <- (data_k$CO2_diff / M) * ((I * q * p * t) / n) * (1 - nE) * (1 - nR)
+  PI <- 1 - exp(-exponent)
+  
+  return(PI)
+}
+
+# Apply the function to your dataset to calculate infection probability
+data_k$probability_infection_nomask_1_inf <- p_infection_nomask_1_inf()
+```
+
+
+```{r prepare data for cumulative results}
+# Merge probability of transmission data with outdoor spaces data
+data_z <- bind_rows(data_z, data_outside_z)
+
+data_k <- bind_rows(data_k, data_outside_k)
+```
+
+## Calculate the cumulative risk of infection per care pathway BASELINE (no add-ons)
+
+```{r Prepare data for Kenya}
+# In Kenya, we have 2 different scenarios: one where all service points occur separately and another where most service points occur in one room (typically at smaller facilities). We will separate data into two datasets:
+
+# data_k_main for separate service points
+
+# data_k_CCC_TB for combined service points
+
+# Step 1: Identify record_id and department combinations where "CCC" or "TB" are present
+CCC_TB_id <- data_k %>% filter(service_point %in% c("CCC", "TB")) %>% select(record_id, department) %>% distinct()
+
+# Step 2: Pull all rows that match the record_ids and departments above
+data_k_CCC_TB <- data_k %>% 
+  inner_join(CCC_TB_id, by = c("record_id", "department"))
+
+# Step 3: Exclude these record_ids and department combinations from the main dataset
+data_k_main <- data_k %>% anti_join(CCC_TB_id, by = c("record_id", "department")) 
+```
+
+```{r Cumulative risk per visit, BASELINE (no add-ons)}
+library(dplyr)
+library(tidyr)
+
+## ZAMBIA 0.03 ## BASELINE (no add-ons)
+# Calculate for ART, TB, DSD
+data_cumulative_z_0.03 <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+# Calculate for "ART & TB"
+data_cumulative_z_0.03_TB <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  filter(department %in% c("ART", "TB")) %>%
+  group_by(record_id) %>%
+  summarise(department = "ART & TB",
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+# Combine original data with "ART & TB" data
+data_cumulative_z_0.03 <- bind_rows(data_cumulative_z_0.03, data_cumulative_z_0.03_TB)
+
+######################################
+# Repeat for ZAMBIA 0.01
+data_cumulative_z_0.01 <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.01), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.01_TB <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  filter(department %in% c("ART", "TB")) %>%
+  group_by(record_id) %>%
+  summarise(department = "ART & TB",
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_0.01), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.01 <- bind_rows(data_cumulative_z_0.01, data_cumulative_z_0.01_TB)
+
+######################################
+# Repeat for ZAMBIA 0.001
+data_cumulative_z_0.001 <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.001), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.001_TB <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  filter(department %in% c("ART", "TB")) %>%
+  group_by(record_id) %>%
+  summarise(department = "ART & TB",
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_0.001), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.001 <- bind_rows(data_cumulative_z_0.001, data_cumulative_z_0.001_TB)
+
+######################################
+# Repeat for ZAMBIA 0.0033
+data_cumulative_z_0.0033 <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.0033), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.0033_TB <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  filter(department %in% c("ART", "TB")) %>%
+  group_by(record_id) %>%
+  summarise(department = "ART & TB",
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_0.0033), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_0.0033 <- bind_rows(data_cumulative_z_0.0033, data_cumulative_z_0.0033_TB)
+
+######################################
+# Repeat for ZAMBIA n=1
+data_cumulative_z_1 <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_1_TB <- data_z %>%
+  filter(!(service_point %in% c("IEC", "Cervical Cancer Screening"))) %>%
+  filter(department %in% c("ART", "TB")) %>%
+  group_by(record_id) %>%
+  summarise(department = "ART & TB",
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+data_cumulative_z_1 <- bind_rows(data_cumulative_z_1, data_cumulative_z_1_TB)
+
+######################################
+#### The following include all record_ids regardless if all care happens in one room or not ####
+## KENYA 0.03 ## BASELINE (no add-ons)
+data_cumulative_k_0.03 <- data_k %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.01 ## BASELINE (no add-ons)
+data_cumulative_k_0.01 <- data_k %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.01), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.001 ## BASELINE (no add-ons)
+data_cumulative_k_0.001 <- data_k %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.001), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.0033 ## BASELINE (no add-ons)
+data_cumulative_k_0.0033 <- data_k %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.0033), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA n=1 ## BASELINE (no add-ons)
+data_cumulative_k_1 <- data_k %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+########################################################
+# KENYA CCC or TB ALL CARE IN ONE ROOM CUMULATIVE PROB #
+########################################################
+
+## KENYA 0.03 ## BASELINE (no add-ons)
+data_cumulative_k_0.03_CCC_TB <- data_k_CCC_TB %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.01 ## BASELINE (no add-ons)
+data_cumulative_k_0.01_CCC_TB <- data_k_CCC_TB %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.01), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.001 ## BASELINE (no add-ons)
+data_cumulative_k_0.001_CCC_TB <- data_k_CCC_TB %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.001), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA 0.0033 ## BASELINE (no add-ons)
+data_cumulative_k_0.0033_CCC_TB <- data_k_CCC_TB %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.0033), .groups = "drop") %>%
+  drop_na(P_cumulative)
+
+######################################
+## KENYA n=1 ## BASELINE (no add-ons)
+data_cumulative_k_1_CCC_TB <- data_k_CCC_TB %>%
+  filter(!(service_point %in% c("PMTCT", "Cervical Cancer Screening"))) %>%
+  group_by(record_id, department) %>%
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop") %>%
+  drop_na(P_cumulative)
+```
+
+## Calculate the cumulative risk of infection per care pathway MAXIMUM
+```{r Cumulative risk per visit, MAXIMUM (with add-ons)}
+## ZAMBIA 0.03 ## MAXIMUM (with add-ons)
+# Calculate for ART, TB, DSD
+data_cumulative_z_0.03_MAX <- data_z %>%
+  group_by(record_id, department) %>%           
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop")  
+# Calculate for "ART & TB"
+data_cumulative_z_0.03_TB_MAX <- data_z %>%
+  filter(department %in% c("ART", "TB")) %>%  # Select ART and TB departments  
+  group_by(record_id) %>%  # Group by record_id (combine ART & TB)
+  summarise(department = "ART & TB",  
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop")
+# Combine original data with "ART & TB" data
+data_cumulative_z_0.03_max <- bind_rows(data_cumulative_z_0.03_MAX, data_cumulative_z_0.03_TB_MAX)
+
+
+## ZAMBIA n=1 ## MAXIMUM (with add-ons)
+# Calculate for ART, TB, DSD
+data_cumulative_z_1_MAX <- data_z %>%
+  group_by(record_id, department) %>%           
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop")  
+# Calculate for "ART & TB"
+data_cumulative_z_1_TB_MAX <- data_z %>%
+  filter(department %in% c("ART", "TB")) %>%  # Select ART and TB departments  
+  group_by(record_id) %>%  # Group by record_id (combine ART & TB)
+  summarise(department = "ART & TB",  
+            P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop")
+# Combine original data with "ART & TB" data
+data_cumulative_z_1_max <- bind_rows(data_cumulative_z_1_MAX, data_cumulative_z_1_TB_MAX)
+
+
+## KENYA 0.03 ## MAXIMUM (with add-ons)
+data_cumulative_k_0.03_max <- data_k_main %>%
+  group_by(record_id, department) %>% # Group by record_id and department
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop")  # Calculate P_cumulative
+
+## KENYA n=1 ## MAXIMUM (with add-ons)
+data_cumulative_k_1_max <- data_k_main %>%
+  group_by(record_id, department) %>%  # Group by record_id and department
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop")  # Calculate P_cumulative
+
+## KENYA 0.03 ## MAXIMUM (with add-ons)
+data_cumulative_k_0.03_max_CCC_TB <- data_k_CCC_TB %>%
+  group_by(record_id, department) %>% # Group by record_id and department
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_0.03), .groups = "drop")  # Calculate P_cumulative
+
+## KENYA n=1 ## MAXIMUM (with add-ons)
+data_cumulative_k_1_max_CCC_TB <- data_k_CCC_TB %>%
+  group_by(record_id, department) %>%  # Group by record_id and department
+  summarise(P_cumulative = 1 - prod(1 - probability_infection_nomask_1_inf), .groups = "drop")  # Calculate P_cumulative
+```
+
+######################################################################
+            ANALYSIS OVER, NOW STARTING TO LOOK AT RESULTS
+######################################################################
+
+
+
+
+
+
+
+
+
+

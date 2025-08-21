@@ -1,0 +1,2226 @@
+---
+title: "ZAMBIA and KENYA COVID/HIV Data Cleaning"
+output:
+  word_document: default
+  html_document: default
+date: "2024-05-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+Lines 26-915: Risk Data Cleaning ZAMBIA
+Lines 924-2000: Risk Data Cleaning KENYA
+Lines 2024-2156: Regression Data Cleaning ZAMBIA & KENYA
+Lines 2162-2175: Data download (csv file creation)
+
+
+################################################################################
+                          RISK DATA CLEANING : ZAMBIA
+################################################################################
+# Document Setup
+1. Clear environment
+2. Load data
+3. Load libraries
+```{r Load data}
+# Clear environment
+rm(list=ls())
+
+# Load cleaned dataset for Zambia
+data <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/Persons_Risks_Final_Package/Data Download/ZAMBIA_Jan_9_2025_RAW.csv') # this will change with iterations
+
+# Load Rural/Urban dataset
+rurb<- read.csv("/Users/arden/Desktop/Research/COVID:HIV Persons Risks/DATA ANALYSIS PACKAGE/Data download (updated Oct. 8 2024)/ZAMBIA_rural_urban.csv")
+
+# Load libraries 
+library(reshape2)
+library(dplyr)
+library(ggplot2)
+library(tidyverse)
+library(tidyr)
+```
+## DATA CLEANING FOR FACILITY IDENTIFIER VARIABLES
+* OUTPUT: data_features
+* record_id
+* arrival_date_time
+* facility_name
+* province
+* facility_type
+* outside_co2
+* country
+```{r Select rows and make variables descriptive}
+# Seclude _(feature)__ data only
+data_features <- data[data$redcap_repeat_instrument == "", ]
+# Only keep variables relevant to features to use to create the risk profile
+data_features <- data_features %>% select(record_id, arrival_date_time, facility_name, province, facility_type, outside_co2)
+
+### health facility labels ###
+data_features$facility_name <- factor(data_features$facility_name, levels = 1:68, labels = c("Natuseko Urban Health Center", "Kawama Urban Health Center (Kabwe)", "Kasanda Urban Health Center", "Mutaba Urban Health Centre", "Mulungushi University Clinic", "Tuyu Rural Health Centre", "Mkushi Copper Mine Rural Health Centre", "Muchabi Rural Health Center", "Mukonchi Rural Health Center", "Mulilima Rural Health Center", "Lungobe Rural Health Center", "Kabwe General Hospital", "Clinic 5 Urban Health Center", "Mikomfwa Urban Clinic", "Kaloko Urban Health Center", "Nchanga Urban Health Center", "Chamboli GRZ Urban Health Centre", "Katondo Urban Health Centre", "Suburb Clinic", "Mahatma Gandhi Urban Health Centre", "Wusakile GRZ Urban Health Center", "Chibuluma Urban Health Center", "Fisenge Urban Health Center", "Itawa Urban Health Centre", "Twatasha Urban Health Center", "Nchanga 1 Urban Health Center", "Twapia Urban Health Center", "Chipokota Mayamba Urban Health Centre", "Mikata Rural Health Centre", "Fitobaula Health Post", "Konkola Mine Hospital", "Ndola Teaching Hospital", "Kitwe Teaching Hospital", "Kalulushi General Hospital", "Arthur Davison Hospital", "Kakoso Urban Health Center", "Chipata District Hospital", "Chalimbana Rural Health", "University of Zambia Clinic", "Chainda Urban Health Center", "Kanyama West Urban Health Center", "Chelstone Urban Health Center", "Our Lady's Hospice", "Mandevu Urban Health Center", "Kabanana Health Post", "Chainda South Health Post", "Tiny Tim and friends Clinic", "Chainda Rural Health Center", "Chongwe Referal Rural Health Center", "Matero General Hospital", "Chongwe District hospital", "Chilenje General Hospital", "Mahatma Ghandi Health Urban Health Centre (Livingstone)", "Nakambala Urban Health Centre", "Kaonga Urban Health Center", "Chreso Ministries Health Centre (Livingstone)", "Kaleya Urban Health Center", "Chivuna Rural Health Center", "Lubombo Rural Health Center", "Chibende Health Post", "Mazabuka General Hospital", "Mtendere Mission Hospital", "Monze Mission Hospital", "Mulambwa Urban Clinic", "Mongu District Hospital", "Tazara Urban Health Centre", "Kapiri Mposhi Urban Clinic", "Chawama urban health center"))
+
+### province labels ###
+data_features$province <- factor(data_features$province, levels = 1:6, labels = c("Central", "Copperbelt", "Eastern", "Lusaka", "Southern", "Western"))
+
+### facility type labels ###
+data_features$facility_type <- factor(data_features$facility_type, levels = 1:5, labels = c("Health Center", "1st Level Hospital", "2nd Level Hospital", "3rd Level Hospital", "Health Post"))
+
+### assure all variables are assigned to the correct variable type ###
+data_features$record_id <- as.numeric(data_features$record_id)
+data_features$facility_name <- factor(data_features$facility_name)
+data_features$province <- factor(data_features$province)
+data_features$facility_type <- factor(data_features$facility_type)
+data_features$outside_co2 <- as.numeric(data_features$outside_co2)
+
+### add a 'country' identifier variable ###
+data_features$country <- "Zambia"
+
+### change label of province column ###
+names(data_features)[names(data_features) == "province"] <- "sub"
+
+### merge urban/rural data ###
+data_features <- merge(data_features, rurb, by = "facility_name", all.x = TRUE)
+```
+
+``` {r Glimse at data_features}
+# Create an identifier that this is for ZAMBIA data
+data_features_z <- data_features
+glimpse(data_features_z)
+```
+# DATA CLEANING FOR TIME ANALYSIS
+* Output: tm_clean dataset 
+* record_id = record id
+* department = name of the department (ART, DSD, Men's ART)
+* service_point = service point
+* min_time = minimum time spent in space
+* avg_time = average time spent in space
+* max_time = maximum time spent in space 
+* n_patients = number of total patients observed
+
+## Filter to only T&M data
+```{r Filter only T&M data}
+# Seclude time and motion data only
+data_tm <- data[data$redcap_repeat_instrument == "time_motion", ]
+
+# Only keep variables relevant to Time and Motion analysis
+data_tm <- data_tm %>% select(record_id, redcap_repeat_instance, tm_department, tm_sp1, tm_sp2, tm_sp3, tm_sp4, tm_sp5, tm_sp6, tm_sp7, tm_sp8, tm_sp9, tm_sp10, tm_sp11, tm_sp12, tm_sp13, tm_sp14, tm_sp15, tm_totaltime1, tm_totaltime2, tm_totaltime3, tm_totaltime4, tm_totaltime5, tm_totaltime6, tm_totaltime7, tm_totaltime8, tm_totaltime9, tm_totaltime10, tm_totaltime11, tm_totaltime12, tm_totaltime13, tm_totaltime14, tm_totaltime15, tm_outside1, tm_outside2, tm_outside3, tm_outside4, tm_outside5, tm_outside6, tm_outside7, tm_outside8, tm_outside9, tm_outside10, tm_outside11, tm_outside12, tm_outside13, tm_outside14, tm_outside15)
+```
+
+## Add data labels to variables
+``` {r Make variables more descriptive for tm}
+
+data_tm$tm_department <- factor(data_tm$tm_department, levels = 1:4, labels = c("ART", "DSD", "TB", "Men's ART"))
+
+### tm_sp with labels ###
+levels_common <- c(1, 15, 16, 2, 3, 4, 5, 17, 18, 7, 19, 8, 12, 10, 13, 14, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)
+
+labels_common <- c("Waiting - ALL", "Registration", "Record Checking", "Triage", "Vitals", "Screening/Clinician", "Adherence Counseling", "Enhanced Adherence Counseling", "IEC", "Lab", "Sample Collection", "Pharmacy/Dispensing", "Appointment Scheduling", "Washroom", "Offsite", "Unknown Location", "Waiting - Registration", "Waiting - Record Checking", "Waiting - Triage", "Waiting - Vitals", "Waiting - Screening/Clinician", "Waiting - Adherence Counseling", "Waiting - Enhanced Adherence Counseling", "Waiting - IEC", "Waiting - Lab", "Waiting - Sample Collection", "Waiting - Pharmacy/Dispensing", "Waiting - Appointment Scheduling", "Cervical Cancer Screening")
+
+# List of all variables to clean
+variables_to_clean <- c("tm_sp1", "tm_sp2", "tm_sp3", "tm_sp4", "tm_sp5", "tm_sp6", "tm_sp7", "tm_sp8", "tm_sp9", "tm_sp10", "tm_sp11", "tm_sp12", "tm_sp13", "tm_sp14", "tm_sp15")
+
+# Loop through the variables to clean them
+for (var in variables_to_clean) {
+  data_tm[[var]] <- factor(data_tm[[var]], levels = levels_common, labels = labels_common)
+}
+
+### Inside/Outside with labels ###
+levels_common <- c(0, 1)
+labels_common <- c("Inside", "Outside")
+
+# List of all variables to clean
+variables_to_clean <- c("tm_outside1", "tm_outside2", "tm_outside3", "tm_outside4", "tm_outside5", "tm_outside6", "tm_outside7", "tm_outside8", "tm_outside9", "tm_outside10", "tm_outside11", "tm_outside12", "tm_outside13", "tm_outside14", "tm_outside15")
+
+# Loop through the variables to clean them
+for (var in variables_to_clean) {
+  data_tm[[var]] <- factor(data_tm[[var]], levels = levels_common, labels = labels_common)
+}
+```
+
+## Create identifier per patient (patient_number)
+``` {r Make RC identifiable}
+# Group rows by Redcap record ID
+time_motion <- data_tm %>% group_by(record_id)
+
+# Create new variable patient_number that serves as an identifier within each record_id
+time_motion <- time_motion %>% mutate(patient_number = row_number())
+```
+
+## Melt data to make it usable for the analysis
+* Need to melt each variable separately:
+1. tm_sp = service point
+2. tm_totaltime = total time spent in space
+3. tm_outside = indicates if service point happened indoors or outdoors
+``` {r Melting for service point}
+# Melt the dataset for tm_sp
+melted_tm_sp <- melt(time_motion, 
+                     id.vars = c("record_id", "tm_department", "patient_number"),
+                     measure.vars = paste0("tm_sp", 1:15),
+                     variable.name = "tm_sp_id",
+                     value.name = "tm_sp")
+
+# Extract the tm_sp number
+melted_tm_sp$tm_number <- gsub("tm_sp", "", melted_tm_sp$tm_sp_id)
+
+# Remove unnecessary columns
+melted_tm_sp <- melted_tm_sp[, !names(melted_tm_sp) %in% c("tm_sp_id")]
+```
+
+``` {r Melting for total time}
+# Melt the dataset for tm_totaltime
+melted_tm_totaltime <- melt(time_motion, 
+                            id.vars = c("record_id", "tm_department", "patient_number"),
+                            measure.vars = paste0("tm_totaltime", 1:15),
+                            variable.name = "tm_totaltime_id",
+                            value.name = "tm_totaltime")
+
+# Extract the tm_totaltime number
+melted_tm_totaltime$tm_number <- gsub("tm_totaltime", "", melted_tm_totaltime$tm_totaltime_id)
+
+# Remove unnecessary columns
+melted_tm_totaltime <- melted_tm_totaltime[, !names(melted_tm_totaltime) %in% c("tm_totaltime_id")]
+```
+
+``` {r Melting for inside/outside}
+# Melt the dataset for tm_outside
+melted_tm_outside <- melt(time_motion, 
+                            id.vars = c("record_id", "tm_department", "patient_number"),
+                            measure.vars = paste0("tm_outside", 1:15),
+                            variable.name = "tm_outside_id",
+                            value.name = "tm_outside")
+
+# Extract the tm_outside number
+melted_tm_outside$tm_number <- gsub("tm_outside", "", melted_tm_outside$tm_outside_id)
+
+# Remove unnecessary columns
+melted_tm_outside <- melted_tm_outside[, !names(melted_tm_outside) %in% c("tm_outside_id")]
+```
+
+## Merge the melted dataframes together
+```{r Merge}
+# Merge the three melted data frames using merge() function
+final_data <- merge(melted_tm_sp, melted_tm_totaltime, by = c("record_id", "tm_department", "patient_number", "tm_number"), all = TRUE)
+final_data <- merge(final_data, melted_tm_outside, by = c("record_id", "tm_department", "patient_number", "tm_number"), all = TRUE)
+```
+
+## Organize the dataframe
+```{r Organize final_data}
+# Order the columns
+final_data <- final_data[, c("record_id", "tm_department", "patient_number", 
+                             "tm_sp", "tm_totaltime", "tm_outside")]
+# Organize the rows
+final_data <- final_data %>%
+  group_by(record_id, tm_department, patient_number) %>%
+  arrange(record_id, tm_department, patient_number)
+```
+
+#``` {r Create a merge for ART and DSD}
+### ONLY RUN THIS CHUNK FOR TOTAL TIME PIECE... IT WILL MESS THE REST UP
+# Ensure tm_department is a character variable
+final_data <- final_data %>%
+  mutate(tm_department = as.character(tm_department))
+
+# Identify record IDs that have both "DSD" and "ART"
+records_with_DSD <- final_data %>%
+  group_by(record_id) %>%
+  filter(any(tm_department == "DSD") & any(tm_department == "ART")) %>%
+  pull(record_id) %>%
+  unique()
+
+# Rename "DSD" to "ART" for these records
+final_data <- final_data %>%
+  mutate(tm_department = ifelse(record_id %in% records_with_DSD & tm_department == "DSD", "ART", tm_department))
+
+#```
+
+## Calculate T&M data to use in analysis (TOTAL TIME AT FACILITY & SUMMARY STATISTICS PER CLINICAL SPACE)
+``` {r Calculations}
+# 1) TOTAL TIME AT THE FACILITY PER PATIENT
+    
+  # a) Total time spent at the facility per patient: ADD up all time spent at each service point per patient
+        total_time_at_facility <- final_data %>%
+                                  group_by(record_id, tm_department, patient_number) %>%
+                                  summarize(total_tm_totaltime = sum(tm_totaltime, na.rm = TRUE))
+  # b) Total number of patient observations per department for total time spent
+        patient_count <- final_data %>% group_by(record_id, tm_department) %>% summarize(num_patients = n_distinct(patient_number))
+
+    # c) Min, Mean, Max for total time spent 
+        min_mean_max_totaltime <- total_time_at_facility %>% left_join(patient_count, by = c("record_id", "tm_department")) %>%
+                                  group_by(record_id, tm_department) %>%
+                                  summarize(num_patients = first(num_patients),
+                                  average_totaltime = mean(total_tm_totaltime, na.rm = TRUE),
+                                  median_totaltime = median(total_tm_totaltime, na.rm = TRUE),
+                                  min_totaltime = min(total_tm_totaltime, na.rm = TRUE),
+                                  max_totaltime = max(total_tm_totaltime, na.rm = TRUE))
+
+# 2) TIME IN EACH ROOM - SUMMARY STATISTICS ACROSS ALL PATIENTS
+        
+    # a) Select data by record_id, tm_department, and patient_id to look at each service point and calculate total time spent there per patient
+        grouped_data <- final_data %>%
+                        group_by(record_id, tm_department, patient_number, tm_sp, tm_outside) %>%
+                        summarise(summed_time = sum(tm_totaltime, na.rm = TRUE)) %>%
+                        ungroup()
+    # b) Then, select data by record_id, tm_department and loop through service points, taking summary statistics of them
+        grouped_department <- grouped_data %>% 
+                              group_by(record_id, tm_department, tm_sp, tm_outside) %>% summarise(
+                              min_time = min(summed_time, na.rm = TRUE),
+                              Q1_time = quantile(summed_time, 0.25, na.rm = TRUE),
+                              median_time = median(summed_time, na.rm = TRUE),
+                              avg_time = mean(summed_time, na.rm = TRUE),
+                              Q3_time = quantile(summed_time, 0.75, na.rm = TRUE),
+                              max_time = max(summed_time, na.rm = TRUE),
+                              n_patients = n_distinct(patient_number)) %>%
+                              ungroup()
+        
+# 3) Subset to exclude any tm_sp == "NA"
+        tm_clean <- grouped_department[!is.na(grouped_department$tm_sp), ]
+# Rename variables
+names(tm_clean)[names(tm_clean) == "tm_department"] <- "department"
+```
+
+``` {r Convert data types for analysis}
+tm_clean$record_id <- as.factor(tm_clean$record_id)
+```
+
+``` {r Glimpse into cleaned Time & Motion dataset}
+# Create an identifier that this is for ZAMBIA data
+tm_clean_z <- tm_clean
+glimpse(tm_clean_z)
+```
+
+# DATA CLEANING FOR ROOM
+* Output: room_clean
+* record_id = record ID of facility
+* room_type = type of room (waiting, clinic, pharmacy)
+* department = name of department in facility
+* service_point = service point done in the room
+* room_enclosed = whether the room is enclosed or not
+* inside_co2 = inside CO2 measurement (ppm)
+* people_in_room = total people in the room at the time of CO2 measurement
+* n95_kn95 = whether people were wearing n95 or KN95 face masks
+* surgical_cloth_mask = whether people were wearing surgical or cloth face masks
+* window_fullopen = number of windows fully open at time of CO2 measurement
+* window_halfopen = number of windows half open at time of CO2 measurement
+* window_closed = number of windows closed at time of CO2 measurement
+* door_fullopen = number of doors fully open at time of CO2 measurement
+* door_halfopen = number of doors half open at time of CO2 measurement
+* door_closed = number of doors closed at time of CO2 measurement
+* ac = whether there is an air conditioner in the room
+* ac_co2 = whether the AC was on during the CO2 measurement
+* shape_room = general shape of the room
+* volume = volume of the room
+* inside_co2_time = time the CO2 measurement was taken at
+* openings_yn = whether there are openings in the room
+```{r }
+# Seclude Room data only
+room <- data[data$redcap_repeat_instrument == "room", ]
+
+# Only keep variables relevant to room analysis
+room <- room %>% select(record_id, redcap_repeat_instance, room_type, department_name___1, department_name___2, department_name___3, department_name___4, clinic_service_provided___11, clinic_service_provided___12, clinic_service_provided___1, clinic_service_provided___13, clinic_service_provided___4, clinic_service_provided___3, clinic_service_provided___14, clinic_service_provided___15, clinic_service_provided___5, clinic_service_provided___16, clinic_service_provided___17, clinic_service_provided___6, clinic_service_provided___18, room_enclosed, no_room_enclosed, waiting_option, inside_co2, people_in_room, n95_kn95, surgical_cloth_mask, openings_yn___1, openings_yn___2, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, ac, ac_co2, shape_room, volume, inside_co2_time)
+```
+
+## Add data labels and combine variables for useability
+```{r Make variables more descriptive for room}
+#### room_type with labels ###
+room$room_type <- factor(room$room_type, levels = 1:3, labels = c("waiting", "clinic", "pharmacy"))
+
+#### department_name with labels ####
+room$department_name___1 <- factor(room$department_name___1, levels = 0:1, labels = c("NA", "ART"))
+room$department_name___2 <- factor(room$department_name___2, levels = 0:1, labels = c("NA", "DSD"))
+room$department_name___3 <- factor(room$department_name___3, levels = 0:1, labels = c("NA", "TB"))
+room$department_name___4 <- factor(room$department_name___4, levels = 0:1, labels = c("NA", "Men's ART"))
+
+### service point labels ###
+room$clinic_service_provided___11 <- factor(room$clinic_service_provided___11, levels = 0:1, labels = c("NA", "Registration"))
+room$clinic_service_provided___12 <- factor(room$clinic_service_provided___12, levels = 0:1, labels = c("NA", "Record Checking"))
+room$clinic_service_provided___1 <- factor(room$clinic_service_provided___1, levels = 0:1, labels = c("NA", "Triage"))
+room$clinic_service_provided___13 <- factor(room$clinic_service_provided___13, levels = 0:1, labels = c("NA", "Vitals"))
+room$clinic_service_provided___4 <- factor(room$clinic_service_provided___4, levels = 0:1, labels = c("NA", "Screening/Clinician"))
+room$clinic_service_provided___3 <- factor(room$clinic_service_provided___3, levels = 0:1, labels = c("NA", "Adherence Counseling"))
+room$clinic_service_provided___14 <- factor(room$clinic_service_provided___14, levels = 0:1, labels = c("NA", "Enhanced Adherence Counseling"))
+room$clinic_service_provided___15 <- factor(room$clinic_service_provided___15, levels = 0:1, labels = c("NA", "IEC"))
+room$clinic_service_provided___5 <- factor(room$clinic_service_provided___5, levels = 0:1, labels = c("NA", "Lab"))
+room$clinic_service_provided___16 <- factor(room$clinic_service_provided___16, levels = 0:1, labels = c("NA", "Sample Collection"))
+room$clinic_service_provided___17 <- factor(room$clinic_service_provided___17, levels = 0:1, labels = c("NA", "Pharmacy/Dispensing"))
+room$clinic_service_provided___6 <- factor(room$clinic_service_provided___6, levels = 0:1, labels = c("NA", "Appointment Scheduling"))
+room$clinic_service_provided___18 <- factor(room$clinic_service_provided___18, levels = 0:1, labels = c("NA", "Cervical Cancer Screening"))
+
+### room enclosed labels ###
+room$room_enclosed <- factor(room$room_enclosed, levels = 0:1, labels = c("No", "Yes"))
+
+### waiting room labels ###
+room$waiting_option <- factor(room$waiting_option, levels = 13:25, labels = c("Waiting - ALL", "Waiting - Registration", "Waiting - Record Checking", "Waiting - Triage", "Waiting - Vitals", "Waiting - Screening/Clinician", "Waiting - Adherence Counseling", "Waiting - Enhanced Adherence Counseling", "Waiting - IEC", "Waiting - Lab", "Waiting - Sample Collection", "Waiting - Pharmacy/Dispensing", "Waiting - Appointment Scheduling"))
+
+### openings_yn with labels ###
+room$openings_yn___1 <- factor(room$openings_yn___1, levels = 0:1, labels = c("No", "Yes"))
+
+### ac with labels ###
+room$ac <- factor(room$ac, levels = 0:1, labels = c("No", "Yes"))
+
+### ac_co2 with labels ###
+room$ac_co2 <- factor(room$ac_co2, levels = 0:1, labels = c("No", "Yes"))
+
+### shape_room with labels ###
+room$shape_room <- factor(room$shape_room, levels = 1:5, labels = c("L-shaped", "T-shaped", "Z-shaped", "Square or rectangular", "Other(describe/sketch"))
+```
+
+```{r Combine variables for useability}
+# The following code combines variables in the room form into one and creates:
+# 1) department_name (ART, DSD, TB)
+# 2) room_service_point (all service points happening in a room)
+
+# 1) Group department names that use this room
+# Get department column names
+department_cols <- grep("^department_name___", names(room), value = TRUE)
+# Create a new column 'department_name' by combining values from the four 'department_name___' columns
+room$department_name <- apply(room[department_cols], 1, function(row) {
+  department_names <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(department_names) > 0) {
+    return(paste(department_names, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+# 2) Group service points that use this room 
+# Get room service point column names
+service_cols <- grep("^clinic_service_provided___", names(room), value = TRUE)
+# Create a new column 'room_service_point' by combining values from the 'clinic_service_provided___' columns
+room$room_service_point <- apply(room[, service_cols], 1, function(row) {
+  room_service_points <- row[!is.na(row) & row != "NA"] #Exclude NA values
+  if (length(room_service_points) > 0) {
+    return(paste(room_service_points, collapse = " & ")) # Concatenate department names with "&" separator
+  } else {
+    return(NA)
+  }
+})
+
+## Combine room_service_point with waiting_option so we are reflecting waiting rooms in the room_service_point
+# Make waiting_option a character variable
+room$waiting_option <- as.character(room$waiting_option)
+room$service_point1 <- ifelse(is.na(room$room_service_point),
+                              room$waiting_option,
+                              ifelse(!is.na(room$waiting_option),
+                                     paste(room$room_service_point, room$waiting_option, sep = " & "),
+                                     room$room_service_point))
+# Rename service_point1 to service_point
+room$service_point <- room$service_point1
+
+```
+
+## Expand dataset so each department and service point combination has its own row
+```{r Expand room dataset so each department and service point combination has its own row}
+# Separate the service_point column into multiple rows
+room_clean <- room %>% separate_rows(service_point, sep = " & ")
+
+# Separate the department_name column into multiple rows 
+room_clean <- room_clean %>% separate_rows(department_name, sep = " & ")
+```
+
+## Select relevant variables for analysis
+```{r Room cleaning}
+# Select relevant variables for room
+room_clean <- room_clean %>% select(record_id, room_type, department_name, service_point, room_enclosed, inside_co2, people_in_room, n95_kn95,surgical_cloth_mask, openings_yn___1, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, ac, ac_co2, shape_room, volume, inside_co2_time)
+```
+
+```{r convert variables to appropriate data type}
+room_clean <- room_clean %>%
+  mutate(
+    record_id = as.factor(record_id),
+    room_type = as.factor(room_type),
+    department_name = as.factor(department_name),
+    service_point = as.factor(service_point),
+    room_enclosed = as.factor(room_enclosed),
+    inside_co2 = as.numeric(inside_co2), 
+    people_in_room = as.numeric(people_in_room), 
+    n95_kn95 = as.numeric(n95_kn95),
+    surgical_cloth_mask = as.numeric(surgical_cloth_mask),
+    openings_yn = as.factor(openings_yn___1),
+    window_fullopen = as.numeric(window_fullopen),
+    window_halfopen = as.numeric(window_halfopen),
+    window_closed = as.numeric(window_closed),
+    door_fullopen = as.numeric(door_fullopen),
+    door_halfopen = as.numeric(door_halfopen),
+    door_closed = as.numeric(door_closed),
+    ac = as.factor(ac),
+    ac_co2 = as.factor(ac_co2),
+    shape_room = as.factor(shape_room),
+    volume = as.numeric(volume),
+    #inside_co2_time = hms::as_hms(inside_co2_time)
+    )
+room_clean <- subset(room_clean, select = -openings_yn___1)
+```
+
+``` {r Glimpse into cleaned room dataset}
+# Create an identifier that this is for ZAMBIA data
+room_clean_z <- room_clean
+glimpse(room_clean_z)
+```
+####### DATA CLEANING FOR Facility Staff Questions #######
+* Output: three datasets, one for waiting room data for regression, another for crowding data for regression, and the last for risk analysis
+
+### ------fsq_waiting_regress------
+* record_id: health facility record ID
+* department: department name (ART, DSD, Men's ART)
+* avg_time: average amount of time patients cumulatively spend in the waiting area when receiving care
+* number_people_morning: number of people typically in the waiting room in the morning
+* number_people_latemorning: number of people typically in the waiting room in the late morning
+* number_people_midday: number of people typically in the waiting room in midday
+* number_people_lateaftern: number of people typically in the waiting room in the late afternoon
+* number_people_evening: number of people typically in the waiting room in the evening
+* number_people_night: number of people typically in the waiting room in the night (if they are open 24 hours)
+
+### ------fsq_crowding_regress------
+* country: study country
+* record_id: health facility record ID
+* department: department name (ART, DSD, Men's ART)
+* patients_per_day: average number of patients that this department sees per day
+* time_at_facility: average amount of time patients spend in this department per visit
+* slowest_months: months that are slower than others in regard to patient volume
+* busiest_months: months that are busier than others in regard to patient volume
+* busiest_time_of_day: days that are busier than others in regard to patient volume
+* slowest_days: days that are slower than others in regard to patient volume
+* busiest_days: days that are busier than others in regard to patient volume
+* opening_time: time the facility opens at
+* closing_time: time the facility closes at
+* openings_remain_open: if the openings to the outside (windows, doors) remain open year-round
+* ventilation_season: if there are changes to ventilation (opening/closing of doors/windows) by season
+* why_ventilation_season: how the ventilation changes by season and what variations are expected to be seen
+* explanations_monthly_variation: explanations for the monthly crowding variations
+
+### ------fsq_risk------
+* record_id: health facility record ID
+* department: department name (ART, DSD, Men's ART) for T&M observations
+* fsq_number: identifier for stage of visit
+* service_point: service point the patient is accessing 
+* avg_time: time patients cumulatively spend in that room/space over the course of their visit averaged among all observations
+* people_in_room: number of people that were observed accessing that service point
+
+```{r Filter only FSQ data}
+# Seclude time and motion data only
+data_fsq <- data[data$redcap_repeat_instrument == "facility_staff_questions", ]
+
+# Only keep variables relevant to Time and Motion analysis
+data_fsq <- data_fsq %>% select(record_id, redcap_repeat_instance, department_name_for_questions, patients_per_day, time_at_facility, time_waiting, number_people_morning, number_people_latemorning, number_people_midday, number_people_lateaftern, number_people_evening, number_people_night, servicepoint_1, servicepoint_2, servicepoint_3,
+servicepoint_4, servicepoint_5, servicepoint_6, servicepoint_7, servicepoint_8, servicepoint_9, servicepoint_10, 
+sp_time_1, sp_time_2, sp_time_3, sp_time_4, sp_time_5, sp_time_6, sp_time_7, sp_time_8, sp_time_9, sp_time_10,
+sp_number_people_1, sp_number_people_2, sp_number_people_3, sp_number_people_4, sp_number_people_5, sp_number_people_6, sp_number_people_7, sp_number_people_8, sp_number_people_9, sp_number_people_10, crowding_variation_by_day, busiest_days___1, busiest_days___2, busiest_days___3, busiest_days___4, busiest_days___5, busiest_days___6,
+busiest_days___7, slowest_days___1, slowest_days___1, slowest_days___2, slowest_days___3, slowest_days___4, slowest_days___5, slowest_days___6, slowest_days___7, busiest_time___1, busiest_time___2, busiest_time___3, busiest_time___4, busiest_time___5, busiest_time___6, variation_month, busiest_month___1, busiest_month___2, busiest_month___3, busiest_month___4, busiest_month___5, busiest_month___6, busiest_month___7, busiest_month___8, busiest_month___9, busiest_month___10, busiest_month___11, busiest_month___12, slowest_month___1, slowest_month___2, slowest_month___3, slowest_month___4, slowest_month___5, slowest_month___6, slowest_month___7, slowest_month___8, slowest_month___9, slowest_month___10, slowest_month___11, slowest_month___12, explanations_monthly_variation, ventilation_season, why_ventilation_season, openings_remain_open, opening_time, closing_time)
+
+```
+
+## Add data labels to variables
+```{r Make variables more descriptive}
+### department_name_for_questions with labels ###
+data_fsq$department_name_for_questions <- factor(data_fsq$department_name_for_questions, levels = 1:4, labels = c("ART", "DSD", "TB", "Men's ART"))
+
+### servicepoint with labels ###
+levels_common2 <- c(11, 12, 1, 13, 2, 5, 14, 15, 7, 16, 8, 17)
+labels_common2 <- c("Registration", "Record Checking", "Triage", "Vitals", "Screening/Clinician", "Adherence Counseling", "Enhanced Adherence Counseling", "IEC", "Lab",
+                    "Sample Collection", "Pharmacy/Dispensing", "Appointment Scheduling")
+# List of all variables to clean
+variables_to_clean2 <- c("servicepoint_1", "servicepoint_2", "servicepoint_3", "servicepoint_4", "servicepoint_5", "servicepoint_6", "servicepoint_7", "servicepoint_8",
+                         "servicepoint_9", "servicepoint_10")
+# Loop through the variables to clean them
+for (var in variables_to_clean2) {
+  data_fsq[[var]] <- factor(data_fsq[[var]], levels = levels_common2, labels = labels_common2)
+}
+
+### Busiest_time with labels ###
+data_fsq$busiest_time___1 <- factor(data_fsq$busiest_time___1, levels = 0:1, labels = c("NA", "Morning (opening time to 10:00"))
+data_fsq$busiest_time___2 <- factor(data_fsq$busiest_time___2, levels = 0:1, labels = c("NA", "Late Morning (10:00 to 12:00"))
+data_fsq$busiest_time___3 <- factor(data_fsq$busiest_time___3, levels = 0:1, labels = c("NA", "Midday (12:00 to 14:00"))
+data_fsq$busiest_time___4 <- factor(data_fsq$busiest_time___4, levels = 0:1, labels = c("NA", "Late afternoon (14:00 to 16:00"))
+data_fsq$busiest_time___5 <- factor(data_fsq$busiest_time___5, levels = 0:1, labels = c("NA", "Evening (16:00 to 20:00"))
+data_fsq$busiest_time___6 <- factor(data_fsq$busiest_time___6, levels = 0:1, labels = c("NA", "Night (20:00 to 7:00 the following day"))
+
+### Crowding variation by day with labels ###
+data_fsq$crowding_variation_by_day <- factor(data_fsq$crowding_variation_by_day, levels = 0:1, labels = c("No", "Yes"))
+
+### Busiest_days___ with labels ###
+data_fsq$busiest_days___1 <- factor(data_fsq$busiest_days___1, levels = 0:1, labels = c("NA", "Monday"))
+data_fsq$busiest_days___2 <- factor(data_fsq$busiest_days___2, levels = 0:1, labels = c("NA", "Tuesday"))
+data_fsq$busiest_days___3 <- factor(data_fsq$busiest_days___3, levels = 0:1, labels = c("NA", "Wednesday"))
+data_fsq$busiest_days___4 <- factor(data_fsq$busiest_days___4, levels = 0:1, labels = c("NA", "Thursday"))
+data_fsq$busiest_days___5 <- factor(data_fsq$busiest_days___5, levels = 0:1, labels = c("NA", "Friday"))
+data_fsq$busiest_days___6 <- factor(data_fsq$busiest_days___6, levels = 0:1, labels = c("NA", "Saturday"))
+data_fsq$busiest_days___7 <- factor(data_fsq$busiest_days___7, levels = 0:1, labels = c("NA", "Sunday"))
+
+### Slowest_days___ with labels ###
+data_fsq$slowest_days___1 <- factor(data_fsq$slowest_days___1, levels = 0:1, labels = c("NA", "Monday"))
+data_fsq$slowest_days___2 <- factor(data_fsq$slowest_days___2, levels = 0:1, labels = c("NA", "Tuesday"))
+data_fsq$slowest_days___3 <- factor(data_fsq$slowest_days___3, levels = 0:1, labels = c("NA", "Wednesday"))
+data_fsq$slowest_days___4 <- factor(data_fsq$slowest_days___4, levels = 0:1, labels = c("NA", "Thursday"))
+data_fsq$slowest_days___5 <- factor(data_fsq$slowest_days___5, levels = 0:1, labels = c("NA", "Friday"))
+data_fsq$slowest_days___6 <- factor(data_fsq$slowest_days___6, levels = 0:1, labels = c("NA", "Saturday"))
+data_fsq$slowest_days___7 <- factor(data_fsq$slowest_days___7, levels = 0:1, labels = c("NA", "Sunday"))
+
+### Variation by month with labels ###
+data_fsq$variation_month <- factor(data_fsq$variation_month, levels = 0:1, labels = c("No", "Yes"))
+
+### Busiest_month___ with labels ###
+data_fsq$busiest_month___1 <- factor(data_fsq$busiest_month___1, levels = 0:1, labels = c("NA", "Janurary"))
+data_fsq$busiest_month___2 <- factor(data_fsq$busiest_month___2, levels = 0:1, labels = c("NA", "February"))
+data_fsq$busiest_month___3 <- factor(data_fsq$busiest_month___3, levels = 0:1, labels = c("NA", "March"))
+data_fsq$busiest_month___4 <- factor(data_fsq$busiest_month___4, levels = 0:1, labels = c("NA", "April"))
+data_fsq$busiest_month___5 <- factor(data_fsq$busiest_month___5, levels = 0:1, labels = c("NA", "May"))
+data_fsq$busiest_month___6 <- factor(data_fsq$busiest_month___6, levels = 0:1, labels = c("NA", "June"))
+data_fsq$busiest_month___7 <- factor(data_fsq$busiest_month___7, levels = 0:1, labels = c("NA", "July"))
+data_fsq$busiest_month___8 <- factor(data_fsq$busiest_month___8, levels = 0:1, labels = c("NA", "August"))
+data_fsq$busiest_month___9 <- factor(data_fsq$busiest_month___9, levels = 0:1, labels = c("NA", "September"))
+data_fsq$busiest_month___10 <- factor(data_fsq$busiest_month___10, levels = 0:1, labels = c("NA", "October"))
+data_fsq$busiest_month___11 <- factor(data_fsq$busiest_month___11, levels = 0:1, labels = c("NA", "November"))
+data_fsq$busiest_month___12 <- factor(data_fsq$busiest_month___12, levels = 0:1, labels = c("NA", "December"))
+
+### Slowest_months___ with labels ###
+data_fsq$slowest_month___1 <- factor(data_fsq$slowest_month___1, levels = 0:1, labels = c("NA", "January"))
+data_fsq$slowest_month___2 <- factor(data_fsq$slowest_month___2, levels = 0:1, labels = c("NA", "February"))
+data_fsq$slowest_month___3 <- factor(data_fsq$slowest_month___3, levels = 0:1, labels = c("NA", "March"))
+data_fsq$slowest_month___4 <- factor(data_fsq$slowest_month___4, levels = 0:1, labels = c("NA", "April"))
+data_fsq$slowest_month___5 <- factor(data_fsq$slowest_month___5, levels = 0:1, labels = c("NA", "May"))
+data_fsq$slowest_month___6 <- factor(data_fsq$slowest_month___6, levels = 0:1, labels = c("NA", "June"))
+data_fsq$slowest_month___7 <- factor(data_fsq$slowest_month___7, levels = 0:1, labels = c("NA", "July"))
+data_fsq$slowest_month___8 <- factor(data_fsq$slowest_month___8, levels = 0:1, labels = c("NA", "August"))
+data_fsq$slowest_month___9 <- factor(data_fsq$slowest_month___9, levels = 0:1, labels = c("NA", "September"))
+data_fsq$slowest_month___10 <- factor(data_fsq$slowest_month___10, levels = 0:1, labels = c("NA", "October"))
+data_fsq$slowest_month___11 <- factor(data_fsq$slowest_month___11, levels = 0:1, labels = c("NA", "November"))
+data_fsq$slowest_month___12 <- factor(data_fsq$slowest_month___12, levels = 0:1, labels = c("NA", "December"))
+
+### ventilation by season with labels ###
+data_fsq$ventilation_season <- factor(data_fsq$ventilation_season, levels = 0:1, labels = c("No", "Yes"))
+
+### openings remain open with labels ###
+data_fsq$openings_remain_open <- factor(data_fsq$openings_remain_open, levels = 0:1, labels = c("No", "Yes"))
+```
+
+``` {r Combine variables into one column to simplify}
+
+### Busiest days combination variable (&) ###
+# Get busiest days column names
+busiest_day_cols <- grep("^busiest_days___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_days' by combining values from the seven 'busiest_days___' columns
+data_fsq$busiest_days <- apply(data_fsq[busiest_day_cols], 1, function(row) {
+  busiest_days <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_days) > 0) {
+    return(paste(busiest_days, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Slowest days combination variable (&)###
+# Get slowest days column names
+slowest_day_cols <- grep("^slowest_days___", names(data_fsq), value =TRUE)
+# Create a new column 'slowest_days' by combining values from the seven 'slowest_days___' columns
+data_fsq$slowest_days <- apply(data_fsq[slowest_day_cols], 1, function(row) {
+  slowest_days <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(slowest_days) > 0) {
+    return(paste(slowest_days, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Busiest times combination variable (&) ###
+# Get busiest_time___ (1-6) variables *** need cleaning before it can work
+busiest_time_cols <- grep("^busiest_time___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_time_of_day' by combining values from the six 'busiest_time___' columns
+data_fsq$busiest_time_of_day <- apply(data_fsq[busiest_time_cols], 1, function(row) {
+  busiest_time_of_day <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_time_of_day) > 0) {
+    return(paste(busiest_time_of_day, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Busiest months combination variable (&) ###
+# Get busiest_month (1-12) variables
+busiest_month_cols <- grep("^busiest_month___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_months' by combining values from the 12 'busiest_month___' columns
+data_fsq$busiest_months <- apply(data_fsq[busiest_month_cols], 1, function(row) {
+  busiest_months <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_months) > 0) {
+    return(paste(busiest_months, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Slowest month combination variable (&) ###
+# Get slowest month (1-12) variables
+slowest_month_cols <- grep("^slowest_month___", names(data_fsq), value =TRUE)
+# Create a new column 'slowest_months' by combining values from the 12 'slowest_month___' columns
+data_fsq$slowest_months <- apply(data_fsq[slowest_month_cols], 1, function(row) {
+  slowest_months <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(slowest_months) > 0) {
+    return(paste(slowest_months, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+```
+
+## Select relevant variables for analysis
+``` {r Separate into two datasets: one for risk analysis and another for regression analysis}
+fsq_service_point <- data_fsq %>% select(record_id, department_name_for_questions, servicepoint_1, servicepoint_2, servicepoint_3, servicepoint_4, servicepoint_5, servicepoint_6, servicepoint_7, servicepoint_8, servicepoint_9, servicepoint_10, sp_time_1, sp_time_2, sp_time_3, sp_time_4, sp_time_5, sp_time_6, sp_time_7, sp_time_8, sp_time_9, sp_time_10, sp_number_people_1, sp_number_people_2, sp_number_people_3, sp_number_people_4, sp_number_people_5, sp_number_people_6, sp_number_people_7, sp_number_people_8, sp_number_people_9, sp_number_people_10)
+
+fsq_crowding_regress <- data_fsq %>% select(record_id, department_name_for_questions, patients_per_day, time_at_facility, slowest_months, busiest_months, busiest_time_of_day, slowest_days, busiest_days, opening_time, closing_time, openings_remain_open, ventilation_season, why_ventilation_season, explanations_monthly_variation)
+
+fsq_waiting_regress <- data_fsq %>% select(record_id, department_name_for_questions, time_waiting, number_people_morning, number_people_latemorning, number_people_midday, number_people_lateaftern, number_people_evening, number_people_night, busiest_time_of_day)
+```
+
+## Melt data to make it usable for the analysis
+``` {r service point melting}
+# Melt the dataset for 'servicepoint'
+melted_fsq_sp <- melt(fsq_service_point, 
+                            id.vars = c("record_id", "department_name_for_questions"),
+                            measure.vars = paste0("servicepoint_", 1:10),
+                            variable.name = "sp_id",
+                            value.name = "servicepoint_")
+
+# Extract the sp number
+melted_fsq_sp$fsq_number <- gsub("servicepoint_", "", melted_fsq_sp$sp_id)
+
+# Remove unnecessary columns
+melted_fsq_sp <- melted_fsq_sp[, !names(melted_fsq_sp) %in% c("sp_id")]
+
+####
+
+# Melt the dataset for 'sp_time'
+melted_fsq_time <- melt(fsq_service_point, 
+                            id.vars = c("record_id", "department_name_for_questions"),
+                            measure.vars = paste0("sp_time_", 1:10),
+                            variable.name = "sp_time_id",
+                            value.name = "sp_time_")
+
+# Extract the sp number
+melted_fsq_time$fsq_number <- gsub("sp_time_", "", melted_fsq_time$sp_time_id)
+
+# Remove unnecessary columns
+melted_fsq_time <- melted_fsq_time[, !names(melted_fsq_time) %in% c("sp_time_id")]
+
+####
+
+# Melt the dataset for 'sp_number_people'
+melted_fsq_people <- melt(fsq_service_point, 
+                            id.vars = c("record_id", "department_name_for_questions"),
+                            measure.vars = paste0("sp_number_people_", 1:10),
+                            variable.name = "sp_people_id",
+                            value.name = "sp_number_people_")
+
+# Extract the sp number
+melted_fsq_people$fsq_number <- gsub("sp_number_people_", "", melted_fsq_people$sp_people_id)
+
+# Remove unnecessary columns
+melted_fsq_people <- melted_fsq_people[, !names(melted_fsq_people) %in% c("sp_people_id")]
+
+####
+
+# Merge the three melted data frames using merge() function
+merged_data <- merge(melted_fsq_sp, melted_fsq_time, by = c("record_id", "department_name_for_questions", "fsq_number"), all = TRUE)
+merged_data <- merge(merged_data, melted_fsq_people, by = c("record_id", "department_name_for_questions", "fsq_number"), all = TRUE)
+
+# Remove rows where all are NA (these are entries in redcap that were not filled out and should be excluded)
+# Remove rows where all of the specified columns are NA
+fsq_risk <- merged_data %>%
+  filter(!(if_all(c(servicepoint_, sp_time_, sp_number_people_), is.na)))
+```
+
+```{r Convert variables to appropriate data type}
+fsq_risk <- fsq_risk %>%
+  mutate(
+    record_id = as.factor(record_id),
+    department = as.factor(department_name_for_questions),
+    fsq_number = as.factor(fsq_number),
+    service_point = as.factor(servicepoint_),
+    avg_time = as.numeric(sp_time_),
+    people_in_room = as.numeric(sp_number_people_))
+
+fsq_risk <- fsq_risk %>% select(record_id, department, fsq_number, service_point, avg_time, people_in_room)
+
+##########
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(
+    record_id = as.factor(record_id),
+    department = as.factor(department_name_for_questions),
+    avg_time = as.numeric(time_waiting),
+  )
+fsq_waiting_regress <- fsq_waiting_regress %>% select(record_id, department, avg_time, number_people_morning, number_people_latemorning, number_people_midday, number_people_lateaftern, number_people_evening, number_people_night)
+
+##########
+```
+
+```{r Add waiting info to risk data}
+# Prepare waiting data for merge by creating a new variable: fsq_number
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(fsq_number = 100)
+
+# Create 'people_in_room' with the largest value among the number of people in the waiting room columns
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(people_in_room = pmax(number_people_morning, number_people_latemorning, 
+                               number_people_midday, number_people_lateaftern, 
+                               number_people_evening, na.rm = TRUE))
+
+# Create new variable 'service_point' with 'Waiting - ALL' filled in
+fsq_waiting_regress <- fsq_waiting_regress %>% mutate(service_point = "Waiting - ALL")
+
+# Drop rows to exclude from fsq_risk
+fsq_waiting_regress <- fsq_waiting_regress %>% select(record_id, department, service_point, avg_time, people_in_room, fsq_number)
+
+# Convert to consistent data types
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(fsq_number = as.numeric(fsq_number))
+
+fsq_risk <- fsq_risk %>%
+  mutate(fsq_number = as.numeric(fsq_number))
+
+# Join the datasets
+fsq_risk <- bind_rows(fsq_waiting_regress, fsq_risk)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for ZAMBIA data
+fsq_waiting_regress_z <- fsq_waiting_regress
+glimpse(fsq_waiting_regress_z)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for ZAMBIA data
+fsq_crowding_regress_z <- fsq_crowding_regress
+# Create 'country' variable
+fsq_crowding_regress_z$country <- "Zambia"
+
+glimpse(fsq_crowding_regress_z)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for ZAMBIA data
+fsq_risk_z <- fsq_risk
+glimpse(fsq_risk_z)
+```
+FOR NOW, EXCLUDE RC 64 until kinks are resolved
+```{r EXCLUDE RECORDS}
+# Exclude record 64
+fsq_risk_z <- fsq_risk_z %>% filter(!record_id %in% c(64))
+  
+room_clean_z <- room_clean_z %>% filter(!record_id %in% c(64)) 
+  
+tm_clean_z <- tm_clean_z %>% filter(!record_id %in% c(64))
+```
+
+## Assure all cleaned datasets have common variable names 
+``` {r Export to csv}
+# Make variables common among datasets
+room_clean_z <- room_clean_z %>%
+  rename(
+    department = department_name, 
+  )
+
+tm_clean_z <- tm_clean_z %>%
+  rename(
+    service_point = tm_sp
+  )
+```
+
+######### MERGE DATASETS FOR RISK ANALYSIS #########
+Common variables: record_id, department, service_point
+
+```{r Merge datasets}
+# Rename 'avg_time' to 'median_time' in fsq_risk_k to match the variable in tm_clean_z
+fsq_risk_z <- fsq_risk_z %>%
+  rename(median_time = avg_time)
+
+# Identify rows in fsq_risk that are not in tm_clean
+unique <- fsq_risk_z %>%
+  anti_join(tm_clean_z, by = c("record_id", "department"))
+
+unique <- unique %>% select(record_id, department, service_point, median_time)
+
+# Create new variables with NA values
+unique_with_na <- unique %>%
+  mutate(min_time = NA, max_time = NA, n_patients = NA, tm_outside = NA)
+
+# Stack unique_with_na with tm_clean
+stacked_data <- bind_rows(tm_clean_z, unique_with_na)
+
+# Perform a left merge using the keys record_id, department, and service_point
+merged_data <- left_join(stacked_data, room_clean_z, 
+                          by = c("record_id", "department", "service_point"))
+
+# Randomly select one room per service_point per department in cases with multiple matches
+merged_data <- merged_data %>%
+  group_by(record_id, department, service_point) %>%
+  sample_n(1) %>%  # Randomly selects one row per group
+  ungroup()
+
+```
+
+``` {r Drop rows that should not be evaluated}
+# Drop rows where 'service_point' is Unknown Location, Offsite, or Washroom
+merged_data <- merged_data %>% filter(!(service_point %in% c('Unknown Location', 'Offsite', 'Washroom')))
+```
+
+```{r Bring in facility information}
+# Merge 'data_features' with 'merged_data'
+merged_data <- merge(merged_data, data_features, by = "record_id", all.x = TRUE)
+```
+
+``` {r Prepare merged_data for analysis}
+# If the service point is outside, set the inside_co2 to equal the outside_co2 value
+# If the room is a waiting room AND is marked as partially enclosed, set CO2 level to equal outside CO2 level
+merged_data <- merged_data %>%
+  mutate(
+    inside_co2 = case_when(
+      tm_outside == "Outside" ~ outside_co2,  # If service point is outside
+      grepl("Waiting", service_point) & room_enclosed == "Partially enclosed" ~ outside_co2,  # If partially enclosed waiting room
+      TRUE ~ inside_co2  # Otherwise keep the original inside_co2 value
+    )
+  )
+# Create new variable to determine enclosure status
+merged_data <- merged_data %>% 
+  mutate(out_in_enc = case_when(
+    tm_outside == "Outside" ~ "Outdoors",
+    tm_outside == "Inside" & room_enclosed == "Yes" ~ "Indoors",
+    tm_outside == "Inside" & room_enclosed == "No" ~ "Partially enclosed",
+    is.na(tm_outside) & room_enclosed == "Yes" ~ "Indoors",
+    is.na(tm_outside) & room_enclosed == "No" ~ "Partially enclosed",
+    tm_outside == "Inside" & is.na(room_enclosed) ~ "Missing data, inside", # Fixed condition
+    TRUE ~ "Unknown" # Fallback condition for any cases not covered above
+  ))
+
+# Convert data types
+merged_data$service_point <- as.factor(merged_data$service_point)
+merged_data$tm_outside <- as.factor(merged_data$tm_outside)
+```
+
+OUTPUT: merged_data 
+* record_id
+* department
+* service_point
+* tm_outside
+* min_time
+* avg_time
+* max_time
+* n_patients
+* room_type
+* room_enclosed
+* inside_co2
+* people_in_room
+* n95_kn95
+* surgical_cloth_mask
+* window_fullopen
+* window_halfopen
+* window_closed
+* door_fullopen
+* door_halfopen
+* door_closed
+* ac
+* ac_co2
+* shape_room
+* volume
+* inside_co2_time
+* openings_yn
+* arrival_date_time
+* facility_name
+* province
+* facility_type
+* outside_co2
+* out_in_enc
+* urb_rural
+```{r Create final dataframe for risk analysis}
+data_z <- merged_data
+data_z <- data_z[order(data_z$record_id, data_z$department), ]
+glimpse(data_z)
+```
+
+
+
+################################################################################
+                          RISK DATA CLEANING : KENYA
+################################################################################
+# Document Setup
+1. Load data
+```{r Load data}
+# Load cleaned dataset
+data <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/Persons_Risks_Final_Package/Data Download/KENYA_Jan_15_2025_RAW.csv') # this will change with iterations
+# Delete record ID = 1 (pilot record, same facility as record ID = 5)
+data <- data[!data$record_id %in% c(1, 2), ]
+
+# Load Rural/Urban dataset
+rurb<- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/DATA ANALYSIS PACKAGE/Data download (updated Oct. 8 2024)/KENYA_rural_urban.csv')
+```
+
+## DATA CLEANING FOR FACILITY IDENTIFIER VARIABLES
+* OUTPUT: data_features
+* record_id
+* arrival_date_time
+* facility_name
+* county
+* facility_type
+* outside_co2
+
+```{r Select rows and make variables descriptive}
+# Seclude _(feature)__ data only
+data_features <- data[data$redcap_repeat_instrument == "", ]
+# Only keep variables relevant to features to use to create the risk profile
+data_features <- data_features %>% select(record_id, arrival_date_time, kenya_facility_name, kenya_county, facility_type, outside_co2)
+
+### health facility labels ###
+data_features$facility_name <- factor(data_features$kenya_facility_name, levels = 1:94, labels = c("Obalwanda Health Centre", "Obuya Dispensary", "Ogande Dispensary", "Simbi Kogembo Dispensary", "Kitare Health Centre", "Sena Health Centre", "Usao Health Centre", "Kendu Adventist Hospital", "Ndhiwa Sub County Hospital", "Rangwe Sub-District Hospital", "Eberege Health Centre", "Keragia Health Centre", "Moogi Dispensary", "Isecha Health Centre", "Iyabe Sub County Hospital", "Moticho Health Centre", "Riana Health Centre", "Kitutu Chache North Sub County Referral Hospital", "Nduru Sub County Referral Hospital", "Tabaka Mission Hospital", "Kisii Teaching And Referral Hospital (Level 6)", "Kinasia Dispensary", "Simba Opepo Health Centre", "St Monica Hospital (Town Clinic)", "Manyuanda Sub county Hospital", "Ratta Health Centre", "St Clare Bolo Health Centre", "St Elizabeth Chiga Health Centre", "Chulaimbo County Hospital", "Nyakach County Hospital", "Rabuor Sub County Hospital", "Jaramogi Oginga Odinga Teaching & Referral Hospital", "Kabuto Dispensary", "Nyandago Koweru Dispensary", "Olasi Dispensary", "Lwala Community Hospital", "Muhuru Sub-County Hospital", "Oyani Sub County Hospital", "St Camillus Mission Hospital", "Awendo Sub County Hospital", "Macalder Sub-County Hospital", "Rongo Sub County Hospital", "Jomvu Model Health Centre", "Magongo (MCM) Dispensary", "Wema Centre Medical Clinic", "Mlaleo Medical Clinic", "Mrima Maternity Hospital", "Shimo-La Tewa Health Centre (GK Prison)", "Tudor Sub County Hospital", "Bomu Medical Hospital (Changamwe)", "Mewa Hospital", "Port Reitz Sub County Hospital", "Coast General Teaching and Referral Hospital", "Kariobangi Health Centre", "Loco Dispensary", "St Alice (EDARP) Dandora Clinic", "Kayole II Sub-District Hospital", "Soweto Kayole Phc Health Centre", "Ushirika Medical Clinic", "Westlands Health Centre", "Coptic Hospital", "Mama Lucy Kibaki Hospital - Embakasi", "The Mater Misericordiae Hospital (Mukuru)", "Pumwani Maternity Hospital", "The Karen Hospital", "Girango Dispensary", "Kineni Dispensary", "Machururiati Dispensary", "Endiba Health Centre", "Gesima Health Centre", "Mokomoni Health Centre", "St Joseph's Nyansiongo Health Centre", "Ekerenyo Sub-District Hospital", "Nyamira County Refferal Hospital", "Nyamusi Sub-District Hospital", "Kogelo Dispensary", "Sirembe Dispensary", "Sumba Community Dispensary", "Abidha Health Centre", "Hawinga Health Centre", "Pap Kodero Health Centre", "Rwambwa Sub-county Hospital", "Bondo County Referral Hospital", "Madiany Sub County Hospital", "Ukwala Sub County Hospital", "Kendu Bay District Hospital", "Oyuma Dispensary", "Migori District Hospital", "Tombe Health Centre", "Kinara Hospital", "Oresi sub-county Hospital", "Kongowea Health Centre", "Kisauni Dispensary", "Likoni Sub-County Hospital"))
+
+### county labels ###
+data_features$county <- factor(data_features$kenya_county, levels = c(1, 41, 42, 43, 44, 45, 46, 47), labels = c("Mombasa", "Siaya", "Kisumu", "Homa Bay", "Migori", "Kisii", "Nyamira", "Nairobi"))
+
+### facility type labels ###
+data_features$facility_type <- factor(data_features$facility_type, levels = 6:9, labels = c("Level 2", "Level 3", "Level 4", "Level 5"))
+
+### assure all variables are assigned to the correct variable type ###
+data_features$record_id <- as.numeric(data_features$record_id)
+data_features$facility_name <- factor(data_features$facility_name)
+data_features$county <- factor(data_features$county)
+data_features$facility_type <- factor(data_features$facility_type)
+data_features$outside_co2 <- as.numeric(data_features$outside_co2)
+
+### drop variables that are no longer in use ###
+data_features <- subset(data_features, select = -kenya_facility_name)
+data_features <- subset(data_features, select = -kenya_county)
+
+### add a 'country' variable to the dataset
+data_features$country <- "Kenya"
+
+### change 'county' to 'sub'
+names(data_features)[names(data_features) == "county"] <- "sub"
+
+## merge urban/rural data ##
+data_features <- merge(data_features, rurb, by = "facility_name", all.x = TRUE)
+
+```
+
+``` {r Glimse at data_features}
+# Create an identifier that this is for KENYA data
+data_features_k <- data_features
+
+glimpse(data_features_k)
+```
+
+# DATA CLEANING FOR TIME ANALYSIS
+* Output: tm_clean dataset 
+* record_id = record id
+* department = name of the department (CCC - ART, CCC - active TB, Fast Track, HTS)
+* service_point = service point
+* min_time = minimum time spent in space
+* avg_time = average time spent in space
+* max_time = maximum time spent in space 
+* n_patients = number of total patients observed
+
+## Filter to only T&M data
+```{r Filter only T&M data}
+# Seclude Time & Motion data only
+data_tm <- data[data$redcap_repeat_instrument == "time_motion", ]
+
+# Only keep variables relevant to Time and Motion analysis
+data_tm <- data_tm %>% select(record_id, redcap_repeat_instrument, redcap_repeat_instance, kenya_facility_name, facility_type, outside_co2, tm_department_2___1, tm_department_2___2, tm_department_2___3, tm_department_2___4, tm_department_2___5, tm_department_2___6, tm_sp1, tm_sp2, tm_sp3, tm_sp4, tm_sp5, tm_sp6, tm_sp7, tm_sp8, tm_sp9, tm_sp10, tm_sp11, tm_sp12, tm_sp13, tm_sp14, tm_sp15, tm_totaltime1, tm_totaltime2, tm_totaltime3, tm_totaltime4, tm_totaltime5, tm_totaltime6, tm_totaltime7, tm_totaltime8, tm_totaltime9, tm_totaltime10, tm_totaltime11, tm_totaltime12, tm_totaltime13, tm_totaltime14, tm_totaltime15, tm_outside1, tm_outside2, tm_outside3, tm_outside4, tm_outside5, tm_outside6, tm_outside7, tm_outside8, tm_outside9, tm_outside10, tm_outside11, tm_outside12, tm_outside13, tm_outside14, tm_outside15)  
+```
+
+## Add data labels to variables
+``` {r Make variables more descriptive for tm}
+### tm_department_2 with labels ###
+data_tm$tm_department_2___1 <- factor(data_tm$tm_department_2___1, levels = 0:1, labels = c("NA", "CCC - ART"))
+data_tm$tm_department_2___2 <- factor(data_tm$tm_department_2___2, levels = 0:1, labels = c("NA", "CCC - active TB"))
+data_tm$tm_department_2___3 <- factor(data_tm$tm_department_2___3, levels = 0:1, labels = c("NA", "Fast Track"))
+data_tm$tm_department_2___4 <- factor(data_tm$tm_department_2___4, levels = 0:1, labels = c("NA", "HTS"))
+# The line below used to be 'Adherence' but we decided to merge this with 'CCC - ART'
+data_tm$tm_department_2___5 <- factor(data_tm$tm_department_2___5, levels = 0:1, labels = c("NA", "CCC - ART"))
+data_tm$tm_department_2___6 <- factor(data_tm$tm_department_2___6, levels = 0:1, labels = c("NA", "Other"))
+
+### tm_sp with labels ###
+levels_common <- c(1, 2, 4, 5, 6, 7, 8, 9, 12, 14, 13, 10, 11, 15, 16, 17, 18, 19, 20, 35, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 36)
+labels_common <- c("Waiting - ALL", "triage/vitals", "screening", "adherence", "clinical room", "lab", "pharmacy", "testing", "appointment scheduling", "counseling", "Offsite", "Washroom", "Unknown location", "reception", "reception", "CCC", "PMTCT", "TB", "psychosocial", "Fast Track", "Waiting - triage/vitals", "Waiting - counseling", "Waiting - adherence", "Waiting - screening", "Waiting - lab", "Waiting - appointment scheduling", "Waiting - registration", "Waiting - clinical room", "Waiting - reception", "Waiting - PMTCT", "Waiting - psychosocial", "Waiting - pharmacy", "Waiting - testing", "Waiting - fast track")
+
+# List of all variables to clean
+variables_to_clean <- c("tm_sp1", "tm_sp2", "tm_sp3", "tm_sp4", "tm_sp5", "tm_sp6", "tm_sp7", "tm_sp8", "tm_sp9", "tm_sp10", "tm_sp11", "tm_sp12", "tm_sp13", "tm_sp14", "tm_sp15")
+
+# Loop through the variables to clean them
+for (var in variables_to_clean) {
+  data_tm[[var]] <- factor(data_tm[[var]], levels = levels_common, labels = labels_common)
+}
+
+### Inside/Outside with labels ###
+levels_common <- c(0, 1)
+labels_common <- c("Inside", "Outside")
+# List of all variables to clean
+variables_to_clean <- c("tm_outside1", "tm_outside2", "tm_outside3", "tm_outside4", "tm_outside5", "tm_outside6", "tm_outside7", "tm_outside8", "tm_outside9", "tm_outside10", "tm_outside11", "tm_outside12", "tm_outside13", "tm_outside14", "tm_outside15")
+# Loop through the variables to clean them
+for (var in variables_to_clean) {
+  data_tm[[var]] <- factor(data_tm[[var]], levels = levels_common, labels = labels_common)
+}
+```
+
+### Create new variable combining tm_department_2___ into one ###
+``` {r combined department name}
+# Get tm_department_2___ column names
+department_cols <- grep("^tm_department_2___", names(data_tm), value = TRUE)
+# Create a new column 'room_service_point' by combining values from the 'clinic_service_provided___' columns
+data_tm$tm_department <- apply(data_tm[, department_cols], 1, function(row) {
+  tm_departments <- row[!is.na(row) & row != "NA"] #Exclude NA values
+  if (length(tm_departments) > 0) {
+    return(paste(tm_departments, collapse = " & ")) # Concatenate department names with "&" separator
+  } else {
+    return(NA)
+  }
+})
+```
+
+## Create identifier per patient (patient_number)
+``` {r Make RC identifiable}
+# Group rows by Redcap record ID
+data_tm <- data_tm %>% group_by(record_id)
+
+# Create new variable patient_number that serves as an identifier within each record_id
+data_tm <- data_tm %>% mutate(patient_number = row_number())
+```
+
+## Melt data to make it usable for the analysis
+* Need to melt each variable separately:
+1. tm_sp = service point
+2. tm_totaltime = total time spent in space
+3. tm_outside = indicates if service point happened indoors or outdoors
+
+``` {r Melting for service point}
+# Melt the dataset for tm_sp
+melted_tm_sp <- melt(data_tm, 
+                     id.vars = c("record_id", "tm_department", "patient_number"),
+                     measure.vars = paste0("tm_sp", 1:15),
+                     variable.name = "tm_sp_id",
+                     value.name = "tm_sp")
+
+# Extract the tm_sp number
+melted_tm_sp$tm_number <- gsub("tm_sp", "", melted_tm_sp$tm_sp_id)
+
+# Remove unnecessary columns
+melted_tm_sp <- melted_tm_sp[, !names(melted_tm_sp) %in% c("tm_sp_id")]
+
+```
+
+``` {r Melting for total time}
+# Melt the dataset for tm_totaltime
+melted_tm_totaltime <- melt(data_tm, 
+                            id.vars = c("record_id", "tm_department", "patient_number"),
+                            measure.vars = paste0("tm_totaltime", 1:15),
+                            variable.name = "tm_totaltime_id",
+                            value.name = "tm_totaltime")
+
+# Extract the tm_totaltime number
+melted_tm_totaltime$tm_number <- gsub("tm_totaltime", "", melted_tm_totaltime$tm_totaltime_id)
+
+# Remove unnecessary columns
+melted_tm_totaltime <- melted_tm_totaltime[, !names(melted_tm_totaltime) %in% c("tm_totaltime_id")]
+
+```
+
+``` {r Melting for inside/outside}
+# Melt the dataset for tm_outside
+melted_tm_outside <- melt(data_tm, 
+                          id.vars = c("record_id", "tm_department", "patient_number"),
+                          measure.vars = paste0("tm_outside", 1:15),
+                          variable.name = "tm_outside_id",
+                          value.name = "tm_outside")
+# Extract the tm_outside number
+melted_tm_outside$tm_number <- gsub("tm_outside", "", melted_tm_outside$tm_outside_id)
+
+# Remove unnecessary columns
+melted_tm_outside <- melted_tm_outside[, !names(melted_tm_outside) %in% c("tm_outside_id")]
+
+```
+
+## Merge the melted dataframes together
+```{r Merge}
+# Merge the three melted data frames using merge() function
+final_data <- merge(melted_tm_sp, melted_tm_totaltime, by = c("record_id", "tm_department", "patient_number", "tm_number"), all = TRUE)
+final_data <- merge(final_data, melted_tm_outside, by = c("record_id", "tm_department", "patient_number", "tm_number"), all = TRUE)
+```
+
+## Organize the dataframe
+```{r Organize final_data}
+# Remove excess rows
+final_data <- subset(final_data, !is.na(tm_sp))
+
+# Order the columns
+final_data <- final_data[, c("record_id", "tm_department", "patient_number", 
+                             "tm_sp", "tm_totaltime", "tm_outside")]
+# Organize the rows
+final_data <- final_data %>%
+  group_by(record_id, tm_department, patient_number) %>%
+  arrange(record_id, tm_department, patient_number)
+```
+
+# Only do this when calculating time chart- this merges CCC - ART and Fast Track data!!
+#``` {r Create a merge for CCC - ART and Fast Track}
+# Ensure tm_department is a character variable
+final_data <- final_data %>%
+  mutate(tm_department = as.character(tm_department))
+
+# Identify record IDs that have both "Fast Track" and "ART"
+records_with_FT <- final_data %>%
+  group_by(record_id) %>%
+  filter(any(tm_department == "Fast Track") & any(tm_department == "CCC - ART")) %>%
+  pull(record_id) %>%
+  unique()
+
+# Rename "Fast Track" to "ART" for these records
+final_data <- final_data %>%
+  mutate(tm_department = ifelse(record_id %in% records_with_FT & tm_department == "Fast Track", "CCC - ART", tm_department))
+#```
+
+## Calculate T&M data to use in analysis (TOTAL TIME AT FACILITY & SUMMARY STATISTICS PER CLINICAL SPACE)
+``` {r Calculations}
+# 1) TOTAL TIME AT THE FACILITY PER PATIENT
+    
+  # a) Total time spent at the facility per patient: ADD up all time spent at each service point per patient
+      total_time_at_facility <- final_data %>%
+  group_by(record_id, tm_department, patient_number) %>%
+  summarize(total_tm_totaltime = sum(tm_totaltime, na.rm = TRUE))
+
+  # b) Total number of patient observations per department for total time spent
+      patient_count <- final_data %>% group_by(record_id, tm_department) %>%
+        summarize(num_patients = n_distinct(patient_number))
+
+    # c) Min, Mean, Max for total time spent 
+        min_mean_max_totaltime <- total_time_at_facility %>% left_join(patient_count, by = c("record_id", "tm_department")) %>%
+  group_by(record_id, tm_department) %>%
+  summarize(num_patients = first(num_patients),
+            average_totaltime = mean(total_tm_totaltime, na.rm = TRUE),
+            median_totaltime = median(total_tm_totaltime, na.rm = TRUE),
+            min_totaltime = min(total_tm_totaltime, na.rm = TRUE),
+            max_totaltime = max(total_tm_totaltime, na.rm = TRUE))
+
+# 2) TIME IN EACH ROOM - SUMMARY STATISTICS ACROSS ALL PATIENTS
+        
+    # a) Select data by record_id, tm_department, and patient_id to look at each service point and calculate total time spent there per patient
+grouped_data <- final_data %>%
+  group_by(record_id, tm_department, patient_number, tm_sp, tm_outside) %>%
+  summarise(summed_time = sum(tm_totaltime, na.rm = TRUE)) %>%
+  ungroup()
+#    b) Then, select data by record_id, tm_department and loop through service points, taking summary statistics of them
+grouped_department <- grouped_data %>% 
+  group_by(record_id, tm_department, tm_sp, tm_outside) %>% summarise(
+    min_time = min(summed_time, na.rm = TRUE),
+    Q1_time = quantile(summed_time, 0.25, na.rm = TRUE),
+    median_time = median(summed_time, na.rm = TRUE),
+    avg_time = mean(summed_time, na.rm = TRUE),
+    Q3_time = quantile(summed_time, 0.75, na.rm = TRUE),
+    max_time = max(summed_time, na.rm = TRUE),
+    n_patients = n_distinct(patient_number)) %>%
+  ungroup()
+
+# 3) Subset to exclude any tm_sp == "NA"
+        tm_clean <- grouped_department[!is.na(grouped_department$tm_sp), ]
+```
+
+``` {r Convert data types for analysis}
+tm_clean$record_id <- as.factor(tm_clean$record_id)
+# Rename 'tm_department' to 'department'
+names(tm_clean)[names(tm_clean) == "tm_department"] <- "department"
+# Rename 'tm_sp' to 'service_point'
+names(tm_clean)[names(tm_clean) == "tm_sp"] <- "service_point"
+
+```
+
+``` {r Glimpse into cleaned Time & Motion dataset}
+# Create an identifier that this is for KENYA data
+tm_clean_k <- tm_clean
+
+glimpse(tm_clean_k)
+```
+
+# DATA CLEANING FOR ROOM
+* Output: room_clean
+* record_id = record ID of facility
+* room_type = type of room (waiting, clinic, pharmacy)
+* department = name of department in facility
+* service_point = service point done in the room
+* room_enclosed = whether the room is enclosed or not
+* inside_co2 = inside CO2 measurement (ppm)
+* people_in_room = total people in the room at the time of CO2 measurement
+* n95_kn95 = whether people were wearing n95 or KN95 face masks
+* surgical_cloth_mask = whether people were wearing surgical or cloth face masks
+* window_fullopen = number of windows fully open at time of CO2 measurement
+* window_halfopen = number of windows half open at time of CO2 measurement
+* window_closed = number of windows closed at time of CO2 measurement
+* door_fullopen = number of doors fully open at time of CO2 measurement
+* door_halfopen = number of doors half open at time of CO2 measurement
+* door_closed = number of doors closed at time of CO2 measurement
+* ac = whether there is an air conditioner in the room
+* ac_co2 = whether the AC was on during the CO2 measurement
+* shape_room = general shape of the room
+* volume = volume of the room
+* inside_co2_time = time the CO2 measurement was taken at
+* openings_yn = whether there are openings in the room
+```{r }
+# Seclude Room data only
+room <- data[data$redcap_repeat_instrument == "room", ]
+
+# Only keep variables relevant to room analysis
+room <- room %>% select(record_id, type_care_room___1, type_care_room___2, type_care_room___3, type_care_room___4, type_care_room___5, type_care_room___6, room_type, clinic_service_provided___1, clinic_service_provided___2, clinic_service_provided___3, clinic_service_provided___4, clinic_service_provided___5, clinic_service_provided___6, clinic_service_provided___7, clinic_service_provided___8, clinic_service_provided___9, clinic_service_provided___10, clinic_service_provided___11, clinic_service_provided___12, clinic_service_provided___13, clinic_service_provided___14, clinic_service_provided___15, clinic_service_provided___16, waiting_specifics___1, waiting_specifics___2, waiting_specifics___3, waiting_specifics___4, waiting_specifics___5, waiting_specifics___6, waiting_specifics___7, waiting_specifics___8, waiting_specifics___9, waiting_specifics___10, waiting_specifics___11, waiting_specifics___12, waiting_specifics___13, waiting_specifics___14, waiting_specifics___15, shape_room, room_enclosed, no_room_enclosed, height_room, volume, inside_co2, inside_co2_time, people_in_room, openings_yn___1, openings_yn___2, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, n95_kn95, surgical_cloth_mask, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, window_total, door_total, perforated_wall_num, ac, ac_co2)
+
+```
+
+## Add data labels and combine variables for useability
+```{r Make variables more descriptive for room}
+#### type of care with labels ####
+room$type_care_room___1 <- factor(room$type_care_room___1, levels = 0:1, labels = c("NA", "CCC - ART"))
+room$type_care_room___2 <- factor(room$type_care_room___2, levels = 0:1, labels = c("NA", "CCC - active TB"))
+room$type_care_room___3 <- factor(room$type_care_room___3, levels = 0:1, labels = c("NA", "Fast Track"))
+room$type_care_room___4 <- factor(room$type_care_room___4, levels = 0:1, labels = c("NA", "HTS"))
+room$type_care_room___5 <- factor(room$type_care_room___5, levels = 0:1, labels = c("NA", "CCC - ART"))
+room$type_care_room___6 <- factor(room$type_care_room___6, levels = 0:1, labels = c("NA", "Other"))
+
+#### room_type with labels ###
+room$room_type <- factor(room$room_type, levels = 1:3, labels = c("waiting", "clinic", "pharmacy"))
+
+### service point labels ###
+room$clinic_service_provided___1 <- factor(room$clinic_service_provided___1, levels = 0:1, labels = c("NA", "triage/vitals"))
+room$clinic_service_provided___2 <- factor(room$clinic_service_provided___2, levels = 0:1, labels = c("NA", "counseling"))
+room$clinic_service_provided___3 <- factor(room$clinic_service_provided___3, levels = 0:1, labels = c("NA", "adherence"))
+room$clinic_service_provided___4 <- factor(room$clinic_service_provided___4, levels = 0:1, labels = c("NA", "screening"))
+room$clinic_service_provided___5 <- factor(room$clinic_service_provided___5, levels = 0:1, labels = c("NA", "lab"))
+room$clinic_service_provided___6 <- factor(room$clinic_service_provided___6, levels = 0:1, labels = c("NA", "appointment scheduling"))
+room$clinic_service_provided___7 <- factor(room$clinic_service_provided___7, levels = 0:1, labels = c("NA", "reception"))
+room$clinic_service_provided___8 <- factor(room$clinic_service_provided___8, levels = 0:1, labels = c("NA", "clinical room"))
+room$clinic_service_provided___9 <- factor(room$clinic_service_provided___9, levels = 0:1, labels = c("NA", "reception"))
+room$clinic_service_provided___10 <- factor(room$clinic_service_provided___10, levels = 0:1, labels = c("NA", "CCC"))
+room$clinic_service_provided___11 <- factor(room$clinic_service_provided___11, levels = 0:1, labels = c("NA", "PMTCT"))
+room$clinic_service_provided___12 <- factor(room$clinic_service_provided___12, levels = 0:1, labels = c("NA", "TB"))
+room$clinic_service_provided___13 <- factor(room$clinic_service_provided___13, levels = 0:1, labels = c("NA", "psychosocial"))
+room$clinic_service_provided___14 <- factor(room$clinic_service_provided___14, levels = 0:1, labels = c("NA", "pharmacy"))
+room$clinic_service_provided___15 <- factor(room$clinic_service_provided___15, levels = 0:1, labels = c("NA", "testing"))
+room$clinic_service_provided___16<- factor(room$clinic_service_provided___16, levels = 0:1, labels = c("NA", "Fast Track"))
+
+### Waiting room name with labels ###
+### waiting_specifics with labels ###
+room$waiting_specifics___1 <- factor(room$waiting_specifics___1, levels = 0:1, labels = c("NA", "Waiting - triage/vitals"))
+room$waiting_specifics___14 <- factor(room$waiting_specifics___14, levels = 0:1, labels = c("NA", "Waiting - ALL"))
+room$waiting_specifics___2 <- factor(room$waiting_specifics___2, levels = 0:1, labels = c("NA", "Waiting - counseling"))
+room$waiting_specifics___3 <- factor(room$waiting_specifics___3, levels = 0:1, labels = c("NA", "Waiting - adherence"))
+room$waiting_specifics___4 <- factor(room$waiting_specifics___4, levels = 0:1, labels = c("NA", "Waiting - screening"))
+room$waiting_specifics___5 <- factor(room$waiting_specifics___5, levels = 0:1, labels = c("NA", "Waiting - lab"))
+room$waiting_specifics___6 <- factor(room$waiting_specifics___6, levels = 0:1, labels = c("NA", "Waiting - appointment scheduling"))
+room$waiting_specifics___7 <- factor(room$waiting_specifics___7, levels = 0:1, labels = c("NA", "Waiting - registration"))
+room$waiting_specifics___8 <- factor(room$waiting_specifics___8, levels = 0:1, labels = c("NA", "Waiting - clinical room"))
+room$waiting_specifics___9 <- factor(room$waiting_specifics___9, levels = 0:1, labels = c("NA", "Waiting - reception"))
+room$waiting_specifics___10 <- factor(room$waiting_specifics___10, levels = 0:1, labels = c("NA", "Waiting - PMTCT"))
+room$waiting_specifics___11 <- factor(room$waiting_specifics___11, levels = 0:1, labels = c("NA", "Waiting - psychosocial"))
+room$waiting_specifics___12 <- factor(room$waiting_specifics___12, levels = 0:1, labels = c("NA", "Waiting - pharmacy"))
+room$waiting_specifics___13 <- factor(room$waiting_specifics___13, levels = 0:1, labels = c("NA", "Waiting - testing"))
+room$waiting_specifics___15 <- factor(room$waiting_specifics___15, levels = 0:1, labels = c("NA", "Waiting - fast track"))
+
+### Openings_yn with labels ###
+room$openings_yn___1 <- factor(room$openings_yn___1, levels = 0:1, labels = c("NA", "Yes"))
+room$openings_yn___2 <- factor(room$openings_yn___2, levels = 0:1, labels = c("NA", "No"))
+
+### Shape of the room with labels ###
+room$shape_room <- factor(room$shape_room, levels = 1:5, labels = c("L-shaped", "T-shaped", "Z-shaped", "Square or rectangular", "Other"))
+
+### Room enclosed with labels ###
+room$room_enclosed <- factor(room$room_enclosed, levels = 0:1, labels = c("No", "Yes"))
+
+### AC with labels ###
+room$ac <- factor(room$ac, levels = 0:1, labels = c("No", "Yes"))
+### AC Co2 with labels ###
+room$ac_co2 <- factor(room$ac_co2, levels = 0:1, labels = c("No", "Yes"))
+```
+
+```{r Combine variables for useability}
+# The following code combines variables in the room form into one and creates:
+# 1) department_name 
+# 2) room_service_point (all service points happening in a room)
+# 3) openings_yn
+
+# 1) Group department names that use this room
+# Get department column names
+department_cols <- grep("^type_care_room___", names(room), value = TRUE)
+# Create a new column 'department_name' by combining values from the four 'department_name___' columns
+room$department_name <- apply(room[department_cols], 1, function(row) {
+  type_cares <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(type_cares) > 0) {
+    return(paste(type_cares, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+# 2) Group service points that use this room
+# Get room service point column names
+service_cols <- grep("^clinic_service_provided___", names(room), value = TRUE)
+
+# Create a new column 'room_service_point' by combining values from the 'clinic_service_provided___' columns
+room$room_service_point <- apply(room[, service_cols], 1, function(row) {
+  room_service_points <- row[!is.na(row) & row != "NA"] #Exclude NA values
+  if (length(room_service_points) > 0) {
+    return(paste(room_service_points, collapse = " & ")) # Concatenate department names with "&" separator
+  } else {
+    return(NA)
+  }
+})
+
+# 3) Group whether or not the room has openings to the outside
+# Get openings_yn___(1-2) column names
+openings_yn_cols <- grep("^openings_yn___", names(room), value = TRUE)
+# Create a new column 'openings_yn' by combining values from the 'openings_yn___' columns
+room$openings_yn <- apply(room[, openings_yn_cols], 1, function(row) {
+  openings_yn <- row[!is.na(row) & row != "NA"] #Exclude NA values
+  if (length(openings_yn) > 0) {
+    return(paste(openings_yn, collapse = " & ")) # Concatenate department names with "&" separator
+  } else {
+    return(NA)
+  }
+})
+
+
+# 4) Get waiting room label in one column
+waiting_cols <- grep("^waiting_specifics___", names(room), value = TRUE)
+# Create a new column 'room_service_point' by combining values from the 'clinic_service_provided___' columns
+room$waiting_label <- apply(room[, waiting_cols], 1, function(row) {
+  waiting_labels <- row[!is.na(row) & row != "NA"] #Exclude NA values
+  if (length(waiting_labels) > 0) {
+    return(paste(waiting_labels, collapse = " & ")) # Concatenate department names with "&" separator
+  } else {
+    return(NA)
+  }
+})
+
+# Combine room_service_point with waiting_label columns
+room <- room %>%
+  mutate(room_service_point_2 = apply(select(., room_service_point, waiting_label), 1, function(row) {
+    room_service_point_2s <- row[!is.na(row) & row != "NA"] # Exclude NA values
+    if (length(room_service_point_2s) > 0) {
+      return(paste(room_service_point_2s, collapse = " & ")) # Concatenate department names with "&" separator
+    } else {
+      return(NA)
+    }
+  }))
+
+```
+
+## Expand dataset so each type of care and service point combination has its own row
+```{r Expand room dataset so each type of care and service point combination has its own row}
+# Separate the service_point column into multiple rows
+room_clean <- room %>% separate_rows(room_service_point_2, sep = " & ")
+
+# Separate the type_care column into multiple rows 
+room_clean <- room_clean %>% separate_rows(department_name, sep = " & ")
+```
+
+## Select relevant variables for analysis
+```{r Room cleaning}
+# Select relevant variables for room
+room_clean <- room_clean %>% select(record_id, room_type, department_name, room_service_point_2, room_enclosed, inside_co2, people_in_room, n95_kn95,surgical_cloth_mask, openings_yn, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, ac, ac_co2, shape_room, volume, inside_co2_time)
+
+```
+
+```{r convert variables to appropriate data type}
+room_clean <- room_clean %>%
+  mutate(
+    record_id = as.factor(record_id),
+    room_type = as.factor(room_type),
+    department_name = as.factor(department_name),
+    service_point = as.factor(room_service_point_2),
+    room_enclosed = as.factor(room_enclosed),
+    inside_co2 = as.numeric(inside_co2), 
+    people_in_room = as.numeric(people_in_room), 
+    n95_kn95 = as.numeric(n95_kn95),
+    surgical_cloth_mask = as.numeric(surgical_cloth_mask),
+    openings_yn = as.factor(openings_yn),
+    window_fullopen = as.numeric(window_fullopen),
+    window_halfopen = as.numeric(window_halfopen),
+    window_closed = as.numeric(window_closed),
+    door_fullopen = as.numeric(door_fullopen),
+    door_halfopen = as.numeric(door_halfopen),
+    door_closed = as.numeric(door_closed),
+    ac = as.factor(ac),
+    ac_co2 = as.factor(ac_co2),
+    shape_room = as.factor(shape_room),
+    volume = as.numeric(volume),
+    #inside_co2_time = hms::as_hms(inside_co2_time)
+    )
+room_clean <- subset(room_clean, select = -room_service_point_2)
+```
+
+``` {r Glimpse into cleaned room dataset}
+# Create an identifier that this is for KENYA data
+room_clean_k <- room_clean
+glimpse(room_clean_k)
+```
+
+####### DATA CLEANING FOR Facility Staff Questions #######
+* Output: three datasets, one for waiting room data for regression, another for crowding data for regression, and the last for risk analysis
+
+* record_id: health facility record ID
+* department: department name (ART, DSD, Testing)
+* avg_time: average amount of time patients cumulatively spend in the waiting area when receiving care
+* number_people_morning: number of people typically in the waiting room in the morning
+* number_people_latemorning: number of people typically in the waiting room in the late morning
+* number_people_midday: number of people typically in the waiting room in midday
+* number_people_lateaftern: number of people typically in the waiting room in the late afternoon
+* number_people_evening: number of people typically in the waiting room in the evening
+* number_people_night: number of people typically in the waiting room in the night (if they are open 24 hours)
+
+### ------fsq_crowding_regress------
+* record_id: health facility record ID
+* department: department name (ART, DSD, Testing)
+* patients_per_day: average number of patients that this department sees per day
+* time_at_facility: average amount of time patients spend in this department per visit
+* slowest_months: months that are slower than others in regard to patient volume
+* busiest_months: months that are busier than others in regard to patient volume
+* busiest_time_of_day: days that are busier than others in regard to patient volume
+* slowest_days: days that are slower than others in regard to patient volume
+* busiest_days: days that are busier than others in regard to patient volume
+* opening_time: time the facility opens at
+* closing_time: time the facility closes at
+* openings_remain_open: if the openings to the outside (windows, doors) remain open year-round
+* ventilation_season: if there are changes to ventilation (opening/closing of doors/windows) by season
+* why_ventilation_season: how the ventilation changes by season and what variations are expected to be seen
+* explanations_monthly_variation: explanations for the monthly crowding variations
+
+### ------fsq_risk------
+* record_id: health facility record ID
+* department: department name (ART, DSD, Testing) for T&M observations
+* fsq_number: identifier for stage of visit
+* service_point: service point the patient is accessing 
+* avg_time: time patients cumulatively spend in that room/space over the course of their visit averaged among all observations
+* people_in_room: number of people that were observed accessing that service point
+
+```{r Filter only FSQ data}
+# Seclude time and motion data only
+data_fsq <- data[data$redcap_repeat_instrument == "facility_staff_questions", ]
+
+# Only keep variables relevant to Time & Motion analysis
+data_fsq <- data_fsq %>% select(record_id, 
+                      type_care_department___1, type_care_department___2, type_care_department___3, 
+                      type_care_department___4, type_care_department___5, type_care_department___6, 
+                      patients_per_day, patients_per_day_active_tb, patients_per_day_fast_track, 
+                      patients_per_day_sreening, patients_per_day_psychosocial, patients_per_day_other, 
+                      time_at_facility, time_at_facility_active_tb, time_at_facility_fast_track, 
+                      time_at_facility_screening, time_at_facility_psych, time_at_facility_other, 
+                      busiest_time___1, busiest_time___2, busiest_time___3, busiest_time___4, 
+                      busiest_time___5, busiest_time___6, crowding_variation_by_day, 
+                      slowest_days___1, slowest_days___2, slowest_days___3, slowest_days___4, 
+                      slowest_days___5, slowest_days___6, slowest_days___7, busiest_days___1, 
+                      busiest_days___2, busiest_days___3, busiest_days___4, busiest_days___5, 
+                      busiest_days___6, busiest_days___7, variation_month, slowest_month___1, 
+                      slowest_month___2, slowest_month___3, slowest_month___4, slowest_month___5, 
+                      slowest_month___6, slowest_month___7, slowest_month___8, slowest_month___9, 
+                      slowest_month___10, slowest_month___11, slowest_month___12, busiest_month___1, 
+                      busiest_month___2, busiest_month___3, busiest_month___4, busiest_month___5, 
+                      busiest_month___6, busiest_month___7, busiest_month___8, busiest_month___9, 
+                      busiest_month___10, busiest_month___11, busiest_month___12, 
+                      explanations_monthly_variation, ventilation_season, why_ventilation_season, 
+                      openings_remain_open, indoor_waiting_areas, minutes_waiting, 
+                      indoor_waiting_areas_2, minutes_waiting_2, indoor_waiting_areas_3, 
+                      minutes_waiting_3, indoor_waiting_areas_4, minutes_waiting_4, number_people_morning,
+                      number_people_latemorning, number_people_midday, number_people_lateaftern,
+                      number_people_evening, number_people_night, number_people_morning_2,
+                      number_people_latemorning_2, number_people_midday_2, number_people_lateaftern_2,
+                      number_people_evening_2, number_people_night_2, number_people_morning_3,
+                      number_people_latemorning_3, number_people_midday_3, number_people_lateaftern_3,
+                      number_people_evening_3, number_people_night_3, number_people_morning_4,
+                      number_people_latemorning_4, number_people_midday_4, number_people_lateaftern_4,
+                      number_people_evening_4, number_people_night_4,
+                      type_care_department___1, type_care_department___2, type_care_department___3, 
+                      type_care_department___4, type_care_department___5, type_care_department___6, 
+                      servicepoint_1, servicepoint_2, servicepoint_3, servicepoint_4, 
+                      servicepoint_5, servicepoint_6, servicepoint_7, servicepoint_8, 
+                      servicepoint_9, servicepoint_10, servicepoint_11, servicepoint_12, 
+                      servicepoint_13, servicepoint_14, servicepoint_15, servicepoint_16, 
+                      servicepoint_17, servicepoint_18, servicepoint_19, servicepoint_20, 
+                      servicepoint_21, servicepoint_22, servicepoint_23, servicepoint_24, 
+                      servicepoint_25, servicepoint_26, servicepoint_27, servicepoint_28, 
+                      servicepoint_29, servicepoint_30, servicepoint_31, servicepoint_32, 
+                      servicepoint_33, servicepoint_34, servicepoint_35, servicepoint_36, 
+                      servicepoint_37, servicepoint_38, servicepoint_39, servicepoint_40, 
+                      servicepoint_41, servicepoint_42, servicepoint_43, servicepoint_44, 
+                      servicepoint_45, servicepoint_46, servicepoint_47, servicepoint_48, 
+                      servicepoint_49, servicepoint_50, servicepoint_51, servicepoint_52, 
+                      servicepoint_53, servicepoint_54, servicepoint_55, servicepoint_56, 
+                      servicepoint_57, servicepoint_58, servicepoint_59, servicepoint_60, 
+                      sp_time_1, sp_time_2, sp_time_3, sp_time_4, sp_time_5, sp_time_6, sp_time_7, 
+                      sp_time_8, sp_time_9, sp_time_10, sp_time_11, sp_time_12, sp_time_13, 
+                      sp_time_14, sp_time_15, sp_time_16, sp_time_17, sp_time_18, sp_time_19, 
+                      sp_time_20, sp_time_21, sp_time_22, sp_time_23, sp_time_24, sp_time_25, 
+                      sp_time_26, sp_time_27, sp_time_28, sp_time_29, sp_time_30, sp_time_31, 
+                      sp_time_32, sp_time_33, sp_time_34, sp_time_35, sp_time_36, sp_time_37, 
+                      sp_time_38, sp_time_39, sp_time_40, sp_time_41, sp_time_42, sp_time_43, 
+                      sp_time_44, sp_time_45, sp_time_46, sp_time_47, sp_time_48, sp_time_49, 
+                      sp_time_50, sp_time_51, sp_time_52, sp_time_53, sp_time_54, sp_time_55, 
+                      sp_time_56, sp_time_57, sp_time_58, sp_time_59, sp_time_60, sp_number_people_1, 
+                      sp_number_people_2, sp_number_people_3, sp_number_people_4, sp_number_people_5, 
+                      sp_number_people_6, sp_number_people_7, sp_number_people_8, sp_number_people_9, 
+                      sp_number_people_10, sp_number_people_11, sp_number_people_12, sp_number_people_13, 
+                      sp_number_people_14, sp_number_people_15, sp_number_people_16, sp_number_people_17, 
+                      sp_number_people_18, sp_number_people_19, sp_number_people_20, sp_number_people_21, 
+                      sp_number_people_22, sp_number_people_23, sp_number_people_24, sp_number_people_25, 
+                      sp_number_people_26, sp_number_people_27, sp_number_people_28, sp_number_people_29, 
+                      sp_number_people_30, sp_number_people_31, sp_number_people_32, sp_number_people_33, 
+                      sp_number_people_34, sp_number_people_35, sp_number_people_36, sp_number_people_37, 
+                      sp_number_people_38, sp_number_people_39, sp_number_people_40, sp_number_people_41, 
+                      sp_number_people_42, sp_number_people_43, sp_number_people_44, sp_number_people_45, 
+                      sp_number_people_46, sp_number_people_47, sp_number_people_48, sp_number_people_49, 
+                      sp_number_people_50, sp_number_people_51, sp_number_people_52, sp_number_people_53, 
+                      sp_number_people_54, sp_number_people_55, sp_number_people_56, sp_number_people_57, 
+                      sp_number_people_58, sp_number_people_59, sp_number_people_60, lunch_start, 
+                      lunch_end, opening_time, closing_time)
+
+```
+
+## Add data lables to variables
+```{r Make variables more descriptive}
+# Type of care with labels
+data_fsq$type_care_department___1 <- factor(data_fsq$type_care_department___1, levels = 0:1, labels = c(NA, "CCC - ART"))
+data_fsq$type_care_department___2 <- factor(data_fsq$type_care_department___2, levels = 0:1, labels = c(NA, "CCC - active TB"))
+data_fsq$type_care_department___3 <- factor(data_fsq$type_care_department___3, levels = 0:1, labels = c(NA, "Fast Track"))
+data_fsq$type_care_department___4 <- factor(data_fsq$type_care_department___4, levels = 0:1, labels = c(NA, "HTS"))
+# data_fsq$type_care_department___5 <- factor(data_fsq$type_care_department___5, levels = 0:1, labels = c(NA, "CCC - ART"))
+data_fsq$type_care_department___5 <- factor(data_fsq$type_care_department___5, levels = 0:1, labels = c(NA, "Adherence")) # THIS IS ONLY FOR RISK PROFILE
+data_fsq$type_care_department___6 <- factor(data_fsq$type_care_department___6, levels = 0:1, labels = c(NA, "Other"))
+# Clean type_care_department into a single variable called 'type_of_care'
+data_fsq <- data_fsq %>% mutate(type_of_care = coalesce(
+  as.character(type_care_department___1), 
+  as.character(type_care_department___2), 
+  as.character(type_care_department___3), 
+  as.character(type_care_department___4), 
+  as.character(type_care_department___5), 
+  as.character(type_care_department___6)))
+
+# Clean patients_per_day per type of care into a single variable called 'patients_per_day_1'
+data_fsq <- data_fsq %>% mutate(across(starts_with("patients_per_day"), as.numeric))
+data_fsq <- data_fsq %>% mutate(patients_per_day_1 = coalesce(patients_per_day, patients_per_day_active_tb, patients_per_day_fast_track, patients_per_day_sreening, patients_per_day_psychosocial, patients_per_day_other))
+
+# Clean time_at_facility per type of care into a single variable called 'time_at_facility_1'
+data_fsq <- data_fsq %>% mutate(across(starts_with("time_at_facility"), as.numeric))
+data_fsq <- data_fsq %>% mutate(time_at_facility_1 = coalesce(time_at_facility, time_at_facility_active_tb, time_at_facility_fast_track, time_at_facility_screening, time_at_facility_psych, time_at_facility_other))
+
+# Clean servicepoint_##
+data_fsq <- data_fsq %>%
+  mutate(service_point_1 = coalesce(servicepoint_1, servicepoint_11, servicepoint_21, servicepoint_31, servicepoint_41, servicepoint_51),
+         service_point_2 = coalesce(servicepoint_2, servicepoint_12, servicepoint_22, servicepoint_32, servicepoint_42, servicepoint_52),
+         service_point_3 = coalesce(servicepoint_3, servicepoint_13, servicepoint_23, servicepoint_33, servicepoint_43, servicepoint_53),
+         service_point_4 = coalesce(servicepoint_4, servicepoint_14, servicepoint_24, servicepoint_34, servicepoint_44, servicepoint_54),
+         service_point_5 = coalesce(servicepoint_5, servicepoint_15, servicepoint_25, servicepoint_35, servicepoint_45, servicepoint_55),
+         service_point_6 = coalesce(servicepoint_6, servicepoint_16, servicepoint_26, servicepoint_36, servicepoint_46, servicepoint_56),
+         service_point_7 = coalesce(servicepoint_7, servicepoint_17, servicepoint_27, servicepoint_37, servicepoint_47, servicepoint_57),
+         service_point_8 = coalesce(servicepoint_8, servicepoint_18, servicepoint_28, servicepoint_38, servicepoint_48, servicepoint_58),
+         service_point_9 = coalesce(servicepoint_9, servicepoint_19, servicepoint_29, servicepoint_39, servicepoint_49, servicepoint_59),
+         service_point_10 = coalesce(servicepoint_10, servicepoint_20, servicepoint_30, servicepoint_40, servicepoint_50, servicepoint_60))
+
+# Clean sp_time_##
+data_fsq <- data_fsq %>% mutate(across(starts_with("sp_time_"), as.numeric))
+data_fsq <- data_fsq %>%
+  mutate(new_time_1 = coalesce(sp_time_1, sp_time_11, sp_time_21, sp_time_31, sp_time_41, sp_time_51),
+         new_time_2 = coalesce(sp_time_2, sp_time_12, sp_time_22, sp_time_32, sp_time_42, sp_time_52),
+         new_time_3 = coalesce(sp_time_3, sp_time_13, sp_time_23, sp_time_33, sp_time_43, sp_time_53),
+         new_time_4 = coalesce(sp_time_4, sp_time_14, sp_time_24, sp_time_34, sp_time_44, sp_time_54),
+         new_time_5 = coalesce(sp_time_5, sp_time_15, sp_time_25, sp_time_35, sp_time_45, sp_time_55),
+         new_time_6 = coalesce(sp_time_6, sp_time_16, sp_time_26, sp_time_36, sp_time_46, sp_time_56),
+         new_time_7 = coalesce(sp_time_7, sp_time_17, sp_time_27, sp_time_37, sp_time_47, sp_time_57),
+         new_time_8 = coalesce(sp_time_8, sp_time_18, sp_time_28, sp_time_38, sp_time_48, sp_time_58),
+         new_time_9 = coalesce(sp_time_9, sp_time_19, sp_time_29, sp_time_39, sp_time_49, sp_time_59),
+         new_time_10 = coalesce(sp_time_10, sp_time_20, sp_time_30, sp_time_40, sp_time_50, sp_time_60))
+
+# Clean sp_number_people_##
+data_fsq <- data_fsq %>%
+  mutate(sp_people_1 = coalesce(sp_number_people_1, sp_number_people_11, sp_number_people_21, sp_number_people_31, sp_number_people_41, sp_number_people_51),
+         sp_people_2 = coalesce(sp_number_people_2, sp_number_people_12, sp_number_people_22, sp_number_people_32, sp_number_people_42, sp_number_people_52),
+         sp_people_3 = coalesce(sp_number_people_3, sp_number_people_13, sp_number_people_23, sp_number_people_33, sp_number_people_43, sp_number_people_53),
+         sp_people_4 = coalesce(sp_number_people_4, sp_number_people_14, sp_number_people_24, sp_number_people_34, sp_number_people_44, sp_number_people_54),
+         sp_people_5 = coalesce(sp_number_people_5, sp_number_people_15, sp_number_people_25, sp_number_people_35, sp_number_people_45, sp_number_people_55),
+         sp_people_6 = coalesce(sp_number_people_6, sp_number_people_16, sp_number_people_26, sp_number_people_36, sp_number_people_46, sp_number_people_56),
+         sp_people_7 = coalesce(sp_number_people_7, sp_number_people_17, sp_number_people_27, sp_number_people_37, sp_number_people_47, sp_number_people_57),
+         sp_people_8 = coalesce(sp_number_people_8, sp_number_people_18, sp_number_people_28, sp_number_people_38, sp_number_people_48, sp_number_people_58),
+         sp_people_9 = coalesce(sp_number_people_9, sp_number_people_19, sp_number_people_29, sp_number_people_39, sp_number_people_49, sp_number_people_59),
+         sp_people_10 = coalesce(sp_number_people_10, sp_number_people_20, sp_number_people_30, sp_number_people_40, sp_number_people_50, sp_number_people_60))
+
+```
+
+## Add data labels to variables
+```{r Make variables more descriptive}
+### type_of_care with labels ###
+# Already done above
+### waiting areas with labels ###
+levels_common <- c(2,3,4,5,6,7,8,9,10,11,12,13,14,15,16)
+labels_common <- c("Waiting - ALL", "Waiting - triage/vitals", "Waiting - counseling", "Waiting - adherence", "Waiting - screening", "Waiting - lab", "Waiting - appointment scheduling", "Waiting - registration", "Waiting - clinical room", "Waiting - reception", "Waiting - PMTCT", "Waiting - psychosocial", "Waiting - pharmacy", "Waiting - testing", "Waiting - fast track")
+# List of all variables to clean
+variables_to_clean3 <- c("indoor_waiting_areas", "indoor_waiting_areas_2", "indoor_waiting_areas_3", "indoor_waiting_areas_4")
+# Loop through variables to clean them
+for (var in variables_to_clean3) {
+  data_fsq[[var]] <- factor(data_fsq[[var]], levels = levels_common, labels = labels_common)
+}
+
+### service_point_ with labels ###
+levels_common <- c(1,2,5,6,7,8,9,10,11,12,13,14,15,16,17,18)
+labels_common <- c("triage/vitals", "screening", "adherence", "counseling", "lab", "pharmacy", "testing", "clinical room", "appointment scheduling", "reception", "reception", "CCC", "PMTCT", "TB", "psychosocial", "Fast Track")
+# List of all variables to clean
+variables_to_clean2 <- c("service_point_1", "service_point_2", "service_point_3", "service_point_4", "service_point_5", "service_point_6", "service_point_7", "service_point_8", "service_point_9", "service_point_10")
+# Loop through the variables to clean them
+for (var in variables_to_clean2) {
+  data_fsq[[var]] <- factor(data_fsq[[var]], levels = levels_common, labels = labels_common)
+}
+
+### busiest_time___###
+data_fsq$busiest_time___1 <- factor(data_fsq$busiest_time___1, levels = 0:1, labels = c("NA", "Morning (opening time to 10:00"))
+data_fsq$busiest_time___2 <- factor(data_fsq$busiest_time___2, levels = 0:1, labels = c("NA", "Late Morning (10:00 to 12:00"))
+data_fsq$busiest_time___3 <- factor(data_fsq$busiest_time___3, levels = 0:1, labels = c("NA", "Midday (12:00 to 14:00"))
+data_fsq$busiest_time___4 <- factor(data_fsq$busiest_time___4, levels = 0:1, labels = c("NA", "Late afternoon (14:00 to 16:00"))
+data_fsq$busiest_time___5 <- factor(data_fsq$busiest_time___5, levels = 0:1, labels = c("NA", "Evening (16:00 to 20:00"))
+data_fsq$busiest_time___6 <- factor(data_fsq$busiest_time___6, levels = 0:1, labels = c("NA", "Night (20:00 to 7:00 the following day"))
+
+### Busiest_days___ with labels ###
+data_fsq$busiest_days___1 <- factor(data_fsq$busiest_days___1, levels = 0:1, labels = c("NA", "Monday"))
+data_fsq$busiest_days___2 <- factor(data_fsq$busiest_days___2, levels = 0:1, labels = c("NA", "Tuesday"))
+data_fsq$busiest_days___3 <- factor(data_fsq$busiest_days___3, levels = 0:1, labels = c("NA", "Wednesday"))
+data_fsq$busiest_days___4 <- factor(data_fsq$busiest_days___4, levels = 0:1, labels = c("NA", "Thursday"))
+data_fsq$busiest_days___5 <- factor(data_fsq$busiest_days___5, levels = 0:1, labels = c("NA", "Friday"))
+data_fsq$busiest_days___6 <- factor(data_fsq$busiest_days___6, levels = 0:1, labels = c("NA", "Saturday"))
+data_fsq$busiest_days___7 <- factor(data_fsq$busiest_days___7, levels = 0:1, labels = c("NA", "Sunday"))
+
+### Slowest_days___ with labels ###
+data_fsq$slowest_days___1 <- factor(data_fsq$slowest_days___1, levels = 0:1, labels = c("NA", "Monday"))
+data_fsq$slowest_days___2 <- factor(data_fsq$slowest_days___2, levels = 0:1, labels = c("NA", "Tuesday"))
+data_fsq$slowest_days___3 <- factor(data_fsq$slowest_days___3, levels = 0:1, labels = c("NA", "Wednesday"))
+data_fsq$slowest_days___4 <- factor(data_fsq$slowest_days___4, levels = 0:1, labels = c("NA", "Thursday"))
+data_fsq$slowest_days___5 <- factor(data_fsq$slowest_days___5, levels = 0:1, labels = c("NA", "Friday"))
+data_fsq$slowest_days___6 <- factor(data_fsq$slowest_days___6, levels = 0:1, labels = c("NA", "Saturday"))
+data_fsq$slowest_days___7 <- factor(data_fsq$slowest_days___7, levels = 0:1, labels = c("NA", "Sunday"))
+
+### Busiest_month___ with labels ###
+data_fsq$busiest_month___1 <- factor(data_fsq$busiest_month___1, levels = 0:1, labels = c("NA", "Janurary"))
+data_fsq$busiest_month___2 <- factor(data_fsq$busiest_month___2, levels = 0:1, labels = c("NA", "February"))
+data_fsq$busiest_month___3 <- factor(data_fsq$busiest_month___3, levels = 0:1, labels = c("NA", "March"))
+data_fsq$busiest_month___4 <- factor(data_fsq$busiest_month___4, levels = 0:1, labels = c("NA", "April"))
+data_fsq$busiest_month___5 <- factor(data_fsq$busiest_month___5, levels = 0:1, labels = c("NA", "May"))
+data_fsq$busiest_month___6 <- factor(data_fsq$busiest_month___6, levels = 0:1, labels = c("NA", "June"))
+data_fsq$busiest_month___7 <- factor(data_fsq$busiest_month___7, levels = 0:1, labels = c("NA", "July"))
+data_fsq$busiest_month___8 <- factor(data_fsq$busiest_month___8, levels = 0:1, labels = c("NA", "August"))
+data_fsq$busiest_month___9 <- factor(data_fsq$busiest_month___9, levels = 0:1, labels = c("NA", "September"))
+data_fsq$busiest_month___10 <- factor(data_fsq$busiest_month___10, levels = 0:1, labels = c("NA", "October"))
+data_fsq$busiest_month___11 <- factor(data_fsq$busiest_month___11, levels = 0:1, labels = c("NA", "November"))
+data_fsq$busiest_month___12 <- factor(data_fsq$busiest_month___12, levels = 0:1, labels = c("NA", "December"))
+
+### Slowest_months___ with labels ###
+data_fsq$slowest_month___1 <- factor(data_fsq$slowest_month___1, levels = 0:1, labels = c("NA", "January"))
+data_fsq$slowest_month___2 <- factor(data_fsq$slowest_month___2, levels = 0:1, labels = c("NA", "February"))
+data_fsq$slowest_month___3 <- factor(data_fsq$slowest_month___3, levels = 0:1, labels = c("NA", "March"))
+data_fsq$slowest_month___4 <- factor(data_fsq$slowest_month___4, levels = 0:1, labels = c("NA", "April"))
+data_fsq$slowest_month___5 <- factor(data_fsq$slowest_month___5, levels = 0:1, labels = c("NA", "May"))
+data_fsq$slowest_month___6 <- factor(data_fsq$slowest_month___6, levels = 0:1, labels = c("NA", "June"))
+data_fsq$slowest_month___7 <- factor(data_fsq$slowest_month___7, levels = 0:1, labels = c("NA", "July"))
+data_fsq$slowest_month___8 <- factor(data_fsq$slowest_month___8, levels = 0:1, labels = c("NA", "August"))
+data_fsq$slowest_month___9 <- factor(data_fsq$slowest_month___9, levels = 0:1, labels = c("NA", "September"))
+data_fsq$slowest_month___10 <- factor(data_fsq$slowest_month___10, levels = 0:1, labels = c("NA", "October"))
+data_fsq$slowest_month___11 <- factor(data_fsq$slowest_month___11, levels = 0:1, labels = c("NA", "November"))
+data_fsq$slowest_month___12 <- factor(data_fsq$slowest_month___12, levels = 0:1, labels = c("NA", "December"))
+
+### openings remain open with labels ###
+data_fsq$openings_remain_open <- factor(data_fsq$openings_remain_open, levels = 0:1, labels = c("No", "Yes"))
+```
+
+``` {r Combine variables into one column to simplify}
+
+### Busiest days combination variable (&) ###
+# Get busiest days column names
+busiest_day_cols <- grep("^busiest_days___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_days' by combining values from the seven 'busiest_days___' columns
+data_fsq$busiest_days <- apply(data_fsq[busiest_day_cols], 1, function(row) {
+  busiest_days <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_days) > 0) {
+    return(paste(busiest_days, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Slowest days combination variable (&)###
+# Get slowest days column names
+slowest_day_cols <- grep("^slowest_days___", names(data_fsq), value =TRUE)
+# Create a new column 'slowest_days' by combining values from the seven 'slowest_days___' columns
+data_fsq$slowest_days <- apply(data_fsq[slowest_day_cols], 1, function(row) {
+  slowest_days <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(slowest_days) > 0) {
+    return(paste(slowest_days, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Busiest times combination variable (&) ###
+# Get busiest_time___ (1-6) variables *** need cleaning before it can work
+busiest_time_cols <- grep("^busiest_time___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_time_of_day' by combining values from the six 'busiest_time___' columns
+data_fsq$busiest_time_of_day <- apply(data_fsq[busiest_time_cols], 1, function(row) {
+  busiest_time_of_day <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_time_of_day) > 0) {
+    return(paste(busiest_time_of_day, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Busiest months combination variable (&) ###
+# Get busiest_month (1-12) variables
+busiest_month_cols <- grep("^busiest_month___", names(data_fsq), value =TRUE)
+# Create a new column 'busiest_months' by combining values from the 12 'busiest_month___' columns
+data_fsq$busiest_months <- apply(data_fsq[busiest_month_cols], 1, function(row) {
+  busiest_months <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(busiest_months) > 0) {
+    return(paste(busiest_months, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+### Slowest month combination variable (&) ###
+# Get slowest month (1-12) variables
+slowest_month_cols <- grep("^slowest_month___", names(data_fsq), value =TRUE)
+# Create a new column 'slowest_months' by combining values from the 12 'slowest_month___' columns
+data_fsq$slowest_months <- apply(data_fsq[slowest_month_cols], 1, function(row) {
+  slowest_months <- row[!is.na(row) & row != "NA"]  # Exclude NA values
+  if (length(slowest_months) > 0) {
+    return(paste(slowest_months, collapse = " & "))  # Concatenate department names with " & " separator
+  } else {
+    return(NA)  # Return NA if all values are NA
+  }
+})
+
+```
+
+## Select relevant variables for analysis
+``` {r Separate into two datasets: one for risk analysis and another for regression analysis}
+fsq_service_point <- data_fsq %>% select(record_id, type_of_care, service_point_1, service_point_2, service_point_3, service_point_4, service_point_5, service_point_6, service_point_7, service_point_8, service_point_9, service_point_10, new_time_1, new_time_2, new_time_3, new_time_4, new_time_5, new_time_6, new_time_7, new_time_8, new_time_9, new_time_10, sp_people_1, sp_people_2, sp_people_3, sp_people_4, sp_people_5, sp_people_6, sp_people_7, sp_people_8, sp_people_9, sp_people_10)
+
+fsq_crowding_regress <- data_fsq %>% select(record_id, type_of_care, patients_per_day_1, time_at_facility_1, slowest_months, busiest_months, busiest_time_of_day, slowest_days, busiest_days, opening_time, closing_time, openings_remain_open, ventilation_season, why_ventilation_season, explanations_monthly_variation)
+
+fsq_waiting_regress <- data_fsq %>% select(record_id, type_of_care, indoor_waiting_areas, indoor_waiting_areas_2, indoor_waiting_areas_3, indoor_waiting_areas_4, minutes_waiting, minutes_waiting_2, minutes_waiting_3, minutes_waiting_4, number_people_morning, number_people_latemorning, number_people_midday, number_people_lateaftern, number_people_evening, number_people_night, number_people_morning_2, number_people_latemorning_2, number_people_midday_2, number_people_lateaftern_2, number_people_evening_2, number_people_night_2, number_people_morning_3, number_people_latemorning_3, number_people_midday_3, number_people_lateaftern_3, number_people_evening_3, number_people_night_3, number_people_morning_4, number_people_latemorning_4, number_people_midday_4, number_people_lateaftern_4, number_people_evening_4, number_people_night_4, busiest_time___1, busiest_time___2, busiest_time___3, busiest_time___4, busiest_time___5, busiest_time___6)
+```
+
+## Melt data to make it usable for the analysis ##
+```{r service point melting}
+# Melt the dataset for 'service_point_'
+melted_fsq_servicepoint <- melt(fsq_service_point, 
+                               id.vars = c("record_id", "type_of_care"), 
+                               measure.vars = paste0("service_point_", 1:10),
+                               variable.name = "sp_id",
+                               value.name = "service_point")
+# Extract the sp number
+melted_fsq_servicepoint$fsq_number <- gsub("service_point_", "",  melted_fsq_servicepoint$sp_id)
+
+# Remove unnecessary columns
+melted_fsq_servicepoint <- melted_fsq_servicepoint[, !names(melted_fsq_servicepoint) %in% c("sp_id")]
+
+#########
+
+# Melt the dataset for 'sp_time_'
+melted_fsq_time <- melt(fsq_service_point,
+                        id.vars = c("record_id",
+                                    "type_of_care"),
+                        measure.vars = paste0("new_time_", 1:10),
+                        variable.name = "sp_time_id",
+                        value.name = "new_time_")
+# Extract the sp number
+melted_fsq_time$fsq_number <- gsub("new_time_", "",
+                                   melted_fsq_time$sp_time_id)
+# Remove unnecessary columns
+melted_fsq_time <- melted_fsq_time[, !names(melted_fsq_time) %in% c("sp_time_id")]
+
+#########
+
+# Melt the dataset for 'sp_people_'
+melted_fsq_people <- melt(fsq_service_point,
+                          id.vars = c("record_id", "type_of_care"),
+                          measure.vars = paste0("sp_people_", 1:10),
+                          variable.name = "sp_people_id",
+                          value.name = "sp_people_")
+# Extract the sp number
+melted_fsq_people$fsq_number <- gsub("sp_people_", "", melted_fsq_people$sp_people_id)
+
+# Remove unnecessary columns
+melted_fsq_people <- melted_fsq_people[, !names(melted_fsq_people) %in% c("sp_people_id")]
+
+#########
+
+# Merge the three melted data frames using the merge() function
+merged_data <- merge(melted_fsq_servicepoint, melted_fsq_time, by = c("record_id", "type_of_care", "fsq_number"), all = TRUE)
+merged_data <- merge(merged_data, melted_fsq_people, by = c("record_id", "type_of_care", "fsq_number"), all = TRUE)
+
+# Remove rows where all are NA (these are entries in redcap that were not filled out and should be excluded)
+# Remove rows where all of the specified columns are NA
+fsq_risk <- merged_data %>%
+  filter(!(if_all(c(service_point, new_time_, sp_people_), is.na)))
+```
+
+# Convert variables to appropriate data types
+```{r Convert variables to appropriate data type}
+fsq_risk <- fsq_risk %>%
+  mutate(
+    record_id = as.factor(record_id),
+    department = as.factor(type_of_care),
+    fsq_number = as.factor(fsq_number),
+    service_point = as.factor(service_point),
+    avg_time = as.numeric(new_time_),
+    people_in_room = as.numeric(sp_people_))
+
+fsq_risk <- fsq_risk %>% select(record_id, department, fsq_number, service_point, avg_time, people_in_room)
+
+##########
+fsq_crowding_regress <- fsq_crowding_regress %>%
+  mutate(
+    record_id = as.factor(record_id),
+    department =  as.factor(type_of_care),
+    patients_per_day = as.numeric(patients_per_day_1),
+    time_at_facility = as.numeric(time_at_facility_1),
+    slowest_months = as.factor(slowest_months), 
+    busiest_months = as.factor(busiest_months), 
+    busiest_time_of_day = as.factor(busiest_time_of_day),
+    slowest_days = as.factor(slowest_days),
+    busiest_days = as.factor(busiest_days),
+    opening_time = as.factor(opening_time),
+    closing_time = as.factor(closing_time),
+    openings_remain_open = as.factor(openings_remain_open),
+    ventilation_season = as.factor(ventilation_season)
+  )
+# Drop type_of_care
+fsq_crowding_regress <- fsq_crowding_regress[, !names(fsq_crowding_regress) %in% "type_of_care"]
+```
+
+``` {r Add waiting room data to fsq_risk}
+# Prepare waiting data for merge by creating a new variable: fsq_number
+fsq_waiting_regress <- fsq_waiting_regress %>% mutate(fsq_number = 100)
+
+# Create 'people_in_room' with largest value among the number of people in the waiting room columns
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(people_in_room = pmax(number_people_morning, number_people_latemorning, 
+                               number_people_midday, number_people_lateaftern, 
+                               number_people_evening, na.rm = TRUE))
+
+fsq_waiting_regress <- fsq_waiting_regress %>%
+  mutate(people_in_room_2 = pmax(number_people_morning_2, number_people_latemorning_2, 
+                               number_people_midday_2, number_people_lateaftern_2, 
+                               number_people_evening_2, na.rm = TRUE))
+
+# Drop rows where there are no indoor waiting areas
+fsq_waiting_regress <- fsq_waiting_regress %>% filter(!is.na(indoor_waiting_areas))
+# Change variable 'indoor_waiting_areas' to 'service_point'
+fsq_waiting_regress$service_point <- fsq_waiting_regress$indoor_waiting_areas
+fsq_waiting_regress$service_point_2 <- fsq_waiting_regress$indoor_waiting_areas_2
+
+# Change variable 'minutes_waiting' to 'avg_time'
+fsq_waiting_regress$avg_time <- fsq_waiting_regress$minutes_waiting
+fsq_waiting_regress$avg_time_2 <- fsq_waiting_regress$minutes_waiting_2
+
+# Change variable 'type_of_care' to 'department'
+fsq_waiting_regress$department <- fsq_waiting_regress$type_of_care
+
+# Drop rows to exclude from fsq_risk
+fsq_waiting_regress <- fsq_waiting_regress %>% select(record_id, department, service_point, service_point_2, avg_time, avg_time_2, people_in_room, people_in_room_2, fsq_number)
+
+## FOR NOW - need to figure out what to do when there are 2 waiting rooms but don't have time now
+fsq_waiting_regress <- fsq_waiting_regress %>% select(record_id, department, service_point, avg_time, people_in_room, fsq_number)
+
+# Convert to consistent datatypes
+fsq_waiting_regress <- fsq_waiting_regress %>% mutate(fsq_number = as.numeric(fsq_number))
+fsq_risk <- fsq_risk %>% mutate(fsq_number = as.numeric(fsq_number))
+fsq_waiting_regress <- fsq_waiting_regress %>% mutate(record_id = as.factor(record_id))
+fsq_risk <- fsq_risk %>% mutate(record_id = as.factor(record_id))
+
+# Join the datasets
+fsq_risk <- bind_rows(fsq_waiting_regress, fsq_risk)
+```
+
+## Assure all cleaned datasets have common variable names
+```{r}
+# Make variables common among datasets
+room_clean_k <- room_clean_k %>% rename(department = department_name)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for KENYA data
+fsq_waiting_regress_k <- fsq_waiting_regress
+
+glimpse(fsq_waiting_regress_k)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for KENYA data
+fsq_crowding_regress_k <- fsq_crowding_regress
+# Create a 'country' variable
+fsq_crowding_regress_k$country <- "Kenya"
+
+glimpse(fsq_crowding_regress_k)
+```
+
+``` {r Glimpse into the cleaned fsq_risk dataset}
+# Create an identifier that this is for KENYA data
+fsq_risk_k <- fsq_risk
+
+glimpse(fsq_risk_k)
+```
+
+######### MERGE DATASETS FOR RISK ANALYSIS #########
+Common variables: record_id, department, service_point
+```{r Merge datasets}
+# Rename avg_time to median_time in fsq_risk_k to match tm_clean_k
+fsq_risk_k <- fsq_risk_k %>% rename(median_time = avg_time)
+
+# Identify rows in fsq_risk that are not in tm_clean
+unique <- fsq_risk_k %>%
+  anti_join(tm_clean_k, by = c("record_id", "department"))
+
+unique <- unique %>% select(record_id, department, service_point, median_time)
+
+# Create new variables with NA values
+unique_with_na <- unique %>%
+  mutate(min_time = NA, max_time = NA, n_patients = NA, tm_outside = NA)
+
+# Stack unique_with_na with tm_clean
+stacked_data <- bind_rows(tm_clean_k, unique_with_na)
+
+# Perform a left merge using the keys record_id, department, and service_point
+merged_data <- left_join(stacked_data, room_clean_k, 
+                          by = c("record_id", "department", "service_point"))
+
+# Randomly select one room per service_point per department in cases with multiple matches
+merged_data <- merged_data %>%
+  group_by(record_id, department, service_point) %>%
+  sample_n(1) %>%  # Randomly selects one row per group
+  ungroup()
+
+```
+
+``` {r Drop rows that should not be evaluated}
+# Drop rows where 'service_point' is Unknown Location, Offsite, or Washroom
+merged_data <- merged_data %>% filter(!(service_point %in% c('Unknown location', 'Offsite', 'Washroom')))
+```
+
+```{r Bring in facility information}
+# Merge 'data_features' with 'merged_data'
+merged_data <- merge(merged_data, data_features, by = "record_id", all.x = TRUE)
+```
+
+``` {r Prepare merged_data for analysis}
+# Fill `tm_outside` based on the conditions
+
+merged_data <- merged_data %>%
+  mutate(
+    tm_outside = if_else(
+      is.na(tm_outside), 
+      if_else(!is.na(room_type), "Inside", "Outside"), # if room_type is not NA, fill in "Inside", if it is NA, fill "Outside" for tm_outside
+      tm_outside
+    )
+  )
+
+# If the service point is outside, set the inside_co2 to equal the outside_co2 value
+merged_data <- merged_data %>%
+  mutate(inside_co2 = if_else(tm_outside == "Outside", outside_co2, inside_co2))
+
+# Rename the 'county' variable to 'sub'
+names(merged_data)[names(merged_data) == "county"] <- "sub"
+
+# Create new variable to determine enclosure status
+merged_data <- merged_data %>% 
+  mutate(out_in_enc = case_when(
+    tm_outside == "Outside" ~ "Outdoors",
+    tm_outside == "Inside" & room_enclosed == "Yes" ~ "Indoors",
+    tm_outside == "Inside" & room_enclosed == "No" ~ "Partially enclosed",
+    is.na(tm_outside) & room_enclosed == "Yes" ~ "Indoors",
+    is.na(tm_outside) & room_enclosed == "No" ~ "Partially enclosed",
+    tm_outside == "Inside" & is.na(room_enclosed) ~ "Missing data, inside", # Fixed condition
+    TRUE ~ "Unknown" # Fallback condition for any cases not covered above
+  ))
+```
+
+```{r }
+# Create an identifier that this is for ZAMBIA data (risk analysis)
+data_k <- merged_data
+
+glimpse(data_k)
+```
+
+
+################################################################################
+                          REGRESSION DATA CLEANING
+################################################################################
+
+| **Variable**          | **Description**                                       | **Type**            |
+|-----------------------|-------------------------------------------------------|---------------------|
+| `record_id`           | Facility identifier                                   | Categorical         |
+| `province`            | Province facility is located in (ZAMBIA)              | Categorical         |
+| `county`              | County facility is located in (KENYA)                 | Categorical         |
+| `facility_type`       | Level of health facility                              | Categorical         |
+| `co2_diff`            | Difference between inside and outside CO2 measurements (ppm)                               | Numeric             |
+| `volume`              | Volume of the room                                    | Numeric             |
+| `people_in_room`      | Number of people in the room at the time of measurement | Numeric            |
+| `room_type`           | Type of room (waiting, clinic, pharmacy)                  | Categorical         |
+| `wd_open`             | Number of windows/doors open to the outside               | Numeric             |
+| `room_enclosed`       | Whether the room is enclosed (1: Yes, 0: No)          | Binary              |
+| `ac_co2`              | Whether AC was on during the CO2 measurement (1: Yes, 0: No) | Binary      |
+| `volume_cat`          | Room size benchmark value                                   | Categorical      |
+| `people_in_room_cat`  | Number of people benchmark value                            | Categorical      |
+| `wd_open_cat`          | Whether there were any windows or doors open in the room    | Binary      |
+
+
+```{r Load libraries}
+# Load additional libraries
+library(clubSandwich)
+```
+
+```{r load cleaned datasets}
+# This is repetative but wanted to make it easy to run this chunk alone
+dz <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/DATA ANALYSIS PACKAGE/Data download (updated Oct. 8 2024)/ZAMBIA_Jan_9_2025_RAW.csv')
+dk <- read.csv('/Users/arden/Desktop/Research/COVID:HIV Persons Risks/DATA ANALYSIS PACKAGE/Data download (updated Oct. 8 2024)/KENYA_Jan_15_2025_RAW.csv')
+```
+
+```{r Pull relevant variables}
+# Seclude _(feature)__ data only
+facility_z <- dz[dz$redcap_repeat_instrument == "", ]
+facility_k <- dk[dk$redcap_repeat_instrument == "", ]
+
+# Only keep variables relevant to regression analysis
+# For ZAMBIA data
+facility_z <- facility_z %>% select(record_id, province, facility_type, outside_co2)
+# For KENYA data
+facility_k <- facility_k %>% select(record_id, kenya_county, facility_type, outside_co2)
+
+# Add data labels for kenya_county
+facility_k$kenya_county <- factor(facility_k$kenya_county, levels = c(1, 41, 42, 43, 44, 45, 46, 47), labels = c("Mombasa", "Siaya", "Kisumu", "Homa Bay", "Migori", "Kisii", "Nyamira", "Nairobi"))
+# Add data labels for Zambia province 
+facility_z$province <- factor(facility_z$province, levels = 1:6, labels = c("Central", "Copperbelt", "Eastern", "Lusaka", "Southern", "Western"))
+
+# Seclude Room data only
+room_z <- dz[dz$redcap_repeat_instrument == "room", ]
+room_k <- dk[dk$redcap_repeat_instrument == "room", ]
+
+# Only keep variables relevant to regression analysis
+# For ZAMBIA data
+room_z <- room_z %>% select(record_id, room_type, shape_room, room_enclosed, volume, inside_co2, inside_co2_time, people_in_room, openings_yn___1, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, ac, ac_co2)
+# For KENYA data
+room_k <- room_k %>% select(record_id, room_type, shape_room, room_enclosed, volume, inside_co2, inside_co2_time, people_in_room, openings_yn___1, window_fullopen, window_halfopen, window_closed, door_fullopen, door_halfopen, door_closed, ac, ac_co2, perforated_wall_num)
+
+# Merge facility_info with room
+reg_data_z <- merge(facility_z, room_z, by = "record_id")
+reg_data_k <- merge(facility_k, room_k, by = "record_id")
+
+# Label facility_type
+reg_data_z$facility_type <- factor(reg_data_z$facility_type, levels = 1:5, labels = c("Health Center", "1st Level Hospital", "2nd Level Hospital", "3rd Level Hospital", "Health Post"))
+reg_data_k$facility_type <- factor(reg_data_k$facility_type, levels = 6:9, labels = c("Level 2", "Level 3", "Level 4", "Level 5"))
+
+# Rename so common variable labels
+reg_data_k$province <- reg_data_k$kenya_county
+# Drop kenya_county and perforated_wall_num from reg_data_2
+reg_data_k <- reg_data_k %>% select(-kenya_county, -perforated_wall_num)
+
+# Merge datasets together DO WE WANT TO DO THIS OR KEEP SEPARATE???
+reg_data_kz <- rbind(reg_data_z, reg_data_k)
+```
+
+```{r calculate analysis variables}
+# Calculate number of windows/doors open (wd_open)
+reg_data_kz$window_halfopen <- as.numeric(as.character(reg_data_kz$window_halfopen))
+reg_data_kz$window_fullopen <- as.numeric(as.character(reg_data_kz$window_fullopen))
+reg_data_kz$door_halfopen <- as.numeric(as.character(reg_data_kz$door_halfopen))
+reg_data_kz$door_fullopen <- as.numeric(as.character(reg_data_kz$door_fullopen))
+reg_data_kz$wd_open <- rowSums(reg_data_kz[, c("window_halfopen", "window_fullopen", "door_halfopen", "door_fullopen")])
+
+# Calculate difference between indoor and outdoor CO2 measurements
+reg_data_kz$co2_diff <- pmax(reg_data_kz$inside_co2 - reg_data_kz$outside_co2, 0)
+
+# Label 'room_type' variable
+reg_data_kz$room_type <- factor(reg_data_kz$room_type, levels = 1:3, labels = c("waiting", "clinic", "pharmacy"))
+# Label 'shape_room' variable
+reg_data_kz$shape_room <- factor(reg_data_kz$shape_room, levels = 1:5, labels = c("L-shaped", "T-shaped", "Z-shaped", "Square/Rectangular", "Other"))
+# Make 'room_enclosed' a factor variable
+reg_data_kz$room_enclosed <- factor(reg_data_kz$room_enclosed, levels = 0:1, labels = c("No", "Yes"))
+# Make 'ac_co2' a factor variable
+reg_data_kz$ac_co2 <- factor(reg_data_kz$ac_co2, levels = 0:1, labels = c("No", "Yes"))
+
+# Subset data to only relevant variables for analysis
+reg_data_kz <- reg_data_kz %>% select(record_id, facility_type, co2_diff, volume, people_in_room, room_type, wd_open, room_enclosed, ac_co2)
+
+# Change volume from continuous -> categorical with fewer categories
+reg_data_kz$volume_cat <- cut(
+  reg_data_kz$volume,
+  breaks = c(0, 35, 55, Inf),  # Adjusted cut points with fewer categories
+  labels = c("Small", "Medium", "Large"),  # Fewer category labels
+  right = FALSE  # Include the left endpoint in each interval
+)
+
+# Change people in room from continuous -> categorical
+reg_data_kz$people_in_room_cat <- cut(
+  reg_data_kz$people_in_room,
+  breaks = c(0, 2, 5, 10, Inf), # Cut points
+  labels = c("1-2", "3-4", "5-9", "10+"), # Assign category labels
+  right = FALSE 
+)
+# Change wd_open from continuous -> categorical
+reg_data_kz$wd_open_cat <- ifelse(reg_data_kz$wd_open >=1, "Yes", "No")
+reg_data_kz$wd_open_cat <- as.factor(reg_data_kz$wd_open_cat)
+
+# Combine window/door openings with enclosure status into the new variable
+reg_data_kz$room_status <- with(reg_data_kz, ifelse(room_enclosed == "No", 
+                                              "Unenclosed",  # Unenclosed room
+                                              ifelse(wd_open_cat == "No", 
+                                                     "Enclosed & windows/doors closed",  # Enclosed, no openings
+                                                     "Enclosed & windows/doors open"    # Enclosed, windows/doors open
+                                              )))
+
+# Convert to a factor for easier use in analysis
+reg_data_kz$room_status <- as.factor(reg_data_kz$room_status)
+
+# Convert CO2_diff to a categorical
+reg_data_kz$co2_cat <- cut(
+  reg_data_kz$co2_diff,
+  breaks = c(0, 60, 120, 200, Inf), # Cut points
+  labels = c("Low", "Moderate ", "High", "Very high"), # Assign category labels
+  right = FALSE 
+)
+
+# Log-transform co2_diff outcome variable
+# Add a small constant to avoid log(0) and take log(co2_diff)
+reg_data_kz$log_co2_diff <- log(reg_data_kz$co2_diff + 1)
+ 
+# Log-transform volume variable
+reg_data_kz$volume_log <- log(reg_data_kz$volume)
+
+# Change co2_diff from continuous -> categorical
+reg_data_kz$co2_cat <- cut(
+  reg_data_kz$co2_diff,
+  breaks = c(0, 150, 300, 450, 600, Inf),  # Cut points
+  labels = c("0-150", "150-300", "300-450", "450-600", "600+"),  # Assign category labels
+  right = FALSE  # Include the left endpoint in each interval, not the right
+)
+
+# Descriptive stats:
+summary(reg_data_kz)
+```
+
+################################################################################
+                          CLEANED .CSV EXPORTS
+################################################################################
+
+``` {r Export to .csv file}
+### Export dataset to CSV file ###
+
+# Facility info
+write.csv(data_features_z, "facilities_z.csv", row.names = FALSE)
+write.csv(data_features_k, "facilities_k.csv", row.names = FALSE)
+
+# Data where rows are service points (for risk analysis)
+write.csv(data_z, "data_zambia.csv", row.names = FALSE)
+write.csv(data_k, "data_kenya.csv", row.names = FALSE)
+
+# Regression 
+write.csv(reg_data_kz, "regression_kenya_zambia.csv", row.names = FALSE)
+
+# Crowding
+write.csv(fsq_crowding_regress_z, "crowding_zambia.csv", row.names = FALSE)
+write.csv(fsq_crowding_regress_k, "crowding_kenya.csv", row.names = FALSE)
+
+```
